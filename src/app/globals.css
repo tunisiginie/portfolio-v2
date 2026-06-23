@@ -1,0 +1,160 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-heading: var(--font-sans);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+}
+
+/*
+  FinTrackr — Robinhood-inspired design system.
+  Flat, high-contrast surfaces; one decisive accent (signature green for gains,
+  red for losses). Ships both a light (default) and a dark theme, toggled via
+  next-themes (attribute="class").
+*/
+
+/* ── Light theme (default) ─────────────────────────────────────────────────── */
+:root {
+  --background: #ffffff;
+  --foreground: #16181c;
+  --card: #ffffff;
+  --card-foreground: #16181c;
+  --popover: #ffffff;
+  --popover-foreground: #16181c;
+  --primary: #00c805; /* Robinhood green */
+  --primary-foreground: #ffffff;
+  --secondary: #f3f4f6;
+  --secondary-foreground: #16181c;
+  --muted: #f3f4f6;
+  --muted-foreground: #6b7177;
+  --accent: #f3f4f6;
+  --accent-foreground: #16181c;
+  --destructive: #ff5000; /* Robinhood red/orange */
+  --success: #00c805;
+  --warning: #f5a623;
+  --border: rgba(0, 0, 0, 0.08);
+  --input: rgba(0, 0, 0, 0.14);
+  --ring: #00c805;
+
+  /* Allocation donut + accents — calm, professional sequence */
+  --chart-1: #00c805; /* green  */
+  --chart-2: #1cc9b0; /* teal   */
+  --chart-3: #5b7cfa; /* indigo */
+  --chart-4: #f5a623; /* amber  */
+  --chart-5: #8e96a3; /* slate  */
+
+  --radius: 0.75rem;
+
+  /* Surface treatment: hairline ring + soft shadow (no blur). */
+  --card-ring: rgba(0, 0, 0, 0.08);
+  --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.04);
+}
+
+/* ── Dark theme (Robinhood near-black) ─────────────────────────────────────── */
+.dark {
+  --background: #0b0b0c;
+  --foreground: #f7f8f8;
+  --card: #161618;
+  --card-foreground: #f7f8f8;
+  --popover: #161618;
+  --popover-foreground: #f7f8f8;
+  --primary: #00c805;
+  --primary-foreground: #06140a;
+  --secondary: #1d1d20;
+  --secondary-foreground: #f7f8f8;
+  --muted: #1a1a1c;
+  --muted-foreground: #9aa0a6;
+  --accent: #232327;
+  --accent-foreground: #f7f8f8;
+  --destructive: #ff5000;
+  --success: #00c805;
+  --warning: #f5a623;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: #00c805;
+
+  --chart-1: #00c805;
+  --chart-2: #1cc9b0;
+  --chart-3: #6b8cff;
+  --chart-4: #f5a623;
+  --chart-5: #9aa0a6;
+
+  --card-ring: rgba(255, 255, 255, 0.08);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+@layer utilities {
+  /*
+    Flat card surface used by cards, header and bottom nav. Replaces the old
+    frosted-glass look: solid background + a hairline ring + soft shadow drawn
+    with box-shadow so it survives `border-0` on call sites.
+  */
+  .glass {
+    background: var(--card);
+    box-shadow: 0 0 0 1px var(--card-ring), var(--card-shadow);
+  }
+  .text-gradient {
+    color: var(--primary);
+  }
+  .bg-gradient-brand {
+    background: var(--primary);
+  }
+  .text-success {
+    color: var(--success);
+  }
+  .text-danger {
+    color: var(--destructive);
+  }
+  /* Tabular figures for aligned, Robinhood-style monetary numerals. */
+  .nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+}

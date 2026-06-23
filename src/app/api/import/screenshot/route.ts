@@ -1,0 +1,143 @@
+import { NextResponse } from "next/server";
+import Anthropic from "@anthropic-ai/sdk";
+
+// Reads a screenshot of someone's holdings with Claude vision and returns
+// structured candidate assets for the user to review before importing.
+
+const CATEGORY_ENUM = [
+  "stocks",
+  "crypto",
+  "checking",
+  "savings",
+  "roth",
+  "real-estate",
+  "vehicles",
+  "other",
+] as const;
+
+const nullableString = { anyOf: [{ type: "string" }, { type: "null" }] };
+const nullableNumber = { anyOf: [{ type: "number" }, { type: "null" }] };
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    assets: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          category: { type: "string", enum: CATEGORY_ENUM },
+          name: { type: "string" },
+          ticker: nullableString, // e.g. AAPL, BTC — null for non-tradable
+          shares: nullableNumber, // units held, if shown
+          value: { type: "number" }, // current market value (USD)
+          cost_basis_total: nullableNumber, // amount invested, if shown
+          purchase_date: nullableString, // YYYY-MM-DD, if shown
+        },
+        required: [
+          "category",
+          "name",
+          "ticker",
+          "shares",
+          "value",
+          "cost_basis_total",
+          "purchase_date",
+        ],
+      },
+    },
+  },
+  required: ["assets"],
+} as const;
+
+const SYSTEM = `You extract investment/asset holdings from a screenshot of a brokerage, crypto wallet, or banking app.
+Rules:
+- Return one entry per distinct holding you can see.
+- category must be one of: stocks, crypto, checking, savings, roth, real-estate, vehicles, other. Map ETFs/equities to "stocks"; coins/tokens to "crypto"; cash/HYSA to "savings"; bank balances to "checking"; retirement accounts to "roth"; property to "real-estate".
+- ticker: the trading symbol for stocks/crypto (uppercase), otherwise null.
+- value: the current market value in USD as a number (no symbols/commas).
+- shares, cost_basis_total, purchase_date: include only if visible, else null.
+- Do not invent holdings or numbers you cannot see. If the image has no holdings, return an empty assets array.`;
+
+interface Candidate {
+  category: string;
+  name: string;
+  ticker: string | null;
+  shares: number | null;
+  value: number;
+  cost_basis_total: number | null;
+  purchase_date: string | null;
+}
+
+function parseDataUrl(image: string): { media_type: string; data: string } | null {
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(image.trim());
+  if (!m) return null;
+  return { media_type: m[1], data: m[2] };
+}
+
+export async function POST(request: Request) {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  }
+
+  let body: { image?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  const parsed = body.image ? parseDataUrl(body.image) : null;
+  if (!parsed) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
+
+  const client = new Anthropic();
+  try {
+    const res = await client.messages.create({
+      model: "claude-opus-4-8",
+      max_tokens: 4096,
+      system: SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: parsed.media_type as
+                  | "image/png"
+                  | "image/jpeg"
+                  | "image/gif"
+                  | "image/webp",
+                data: parsed.data,
+              },
+            },
+            {
+              type: "text",
+              text: "Extract every holding visible in this screenshot.",
+            },
+          ],
+        },
+      ],
+      output_config: { format: { type: "json_schema", schema: SCHEMA } },
+    });
+
+    const text = res.content.find((b) => b.type === "text");
+    if (!text || text.type !== "text") {
+      return NextResponse.json({ assets: [] });
+    }
+    const data = JSON.parse(text.text) as { assets?: Candidate[] };
+    return NextResponse.json({ assets: data.assets ?? [] });
+  } catch (err) {
+    if (err instanceof Anthropic.RateLimitError) {
+      return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+    }
+    if (err instanceof Anthropic.AuthenticationError) {
+      return NextResponse.json({ error: "not_configured" }, { status: 503 });
+    }
+    return NextResponse.json({ error: "error" }, { status: 502 });
+  }
+}

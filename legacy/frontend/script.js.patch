@@ -1,0 +1,416 @@
+// ============================================
+// PATCHES FOR script.js - Backend API Integration
+// ============================================
+// 
+// INSTRUCTIONS:
+// 1. Add this script tag BEFORE script.js in index.html:
+//    <script src="frontendApi.js"></script>
+// 
+// 2. Replace the following functions in script.js with the versions below
+// 3. Keep all other functions unchanged
+
+// ============================================
+// REPLACE: checkAuthStatus() function (lines ~99-110)
+// ============================================
+function checkAuthStatus() {
+    if (window.frontendApi && window.frontendApi.isAuthenticated()) {
+        // User is authenticated, load assets
+        if (window.frontendApi.initPortfolio) {
+            window.frontendApi.initPortfolio();
+        }
+        renderProfileView();
+        console.log('User authenticated via API');
+    }
+}
+
+// ============================================
+// REPLACE: handleAuth() function (lines ~112-134)
+// ============================================
+async function handleAuth(event) {
+    event.preventDefault();
+    
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+    const confirmPassword = document.getElementById('authConfirmPassword').value;
+    
+    const isSignUp = document.getElementById('signupTab').classList.contains('active');
+    const submitButton = document.getElementById('authSubmitBtn');
+    
+    if (isSignUp) {
+        if (password !== confirmPassword) {
+            showNotification('Passwords do not match', 'error');
+            return;
+        }
+        if (password.length < 8) {
+            showNotification('Password must be at least 8 characters', 'error');
+            return;
+        }
+    }
+    
+    // Disable button during request
+    if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Processing...';
+    }
+    
+    try {
+        if (isSignUp) {
+            await window.frontendApi.signup(email, password);
+            showNotification('Account created successfully!', 'success');
+        } else {
+            await window.frontendApi.login(email, password);
+            showNotification('Successfully signed in!', 'success');
+        }
+        
+        // Update UI
+        currentUser = { email: email };
+        renderProfileView();
+        closeProfileModal();
+        updateDisplay();
+        
+    } catch (error) {
+        console.error('Auth error:', error);
+        showNotification(error.message || 'Authentication failed', 'error');
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+            submitButton.textContent = isSignUp ? 'Sign Up' : 'Sign In';
+        }
+    }
+}
+
+// ============================================
+// DELETE: signUp() function (lines ~136-172) - No longer needed
+// DELETE: signIn() function (lines ~174-194) - No longer needed
+// ============================================
+
+// ============================================
+// REPLACE: logout() function (lines ~196-217)
+// ============================================
+function logout() {
+    if (window.frontendApi) {
+        window.frontendApi.logout();
+    }
+    
+    currentUser = null;
+    
+    // Reset to empty portfolio
+    portfolio = {
+        stocks: [],
+        crypto: [],
+        checking: [],
+        savings: [],
+        roth: [],
+        'real-estate': [],
+        vehicles: [],
+        other: []
+    };
+    
+    updateDisplay();
+    renderProfileView();
+    closeProfileModal();
+    
+    showNotification('Successfully signed out', 'success');
+}
+
+// ============================================
+// REPLACE: loadUserPortfolio() function (lines ~265-313)
+// ============================================
+async function loadUserPortfolio() {
+    if (!currentUser) return;
+    
+    console.log('[PF] Loading portfolio for user via API');
+    
+    try {
+        if (window.frontendApi && window.frontendApi.loadAssets) {
+            await window.frontendApi.loadAssets();
+            console.log('[PF] Portfolio loaded successfully from API');
+        } else {
+            console.warn('[PF] frontendApi not available, using empty portfolio');
+            portfolio = {
+                stocks: [],
+                crypto: [],
+                checking: [],
+                savings: [],
+                roth: [],
+                'real-estate': [],
+                vehicles: [],
+                other: []
+            };
+        }
+    } catch (error) {
+        console.error('[PF] Error loading portfolio:', error);
+        portfolio = {
+            stocks: [],
+            crypto: [],
+            checking: [],
+            savings: [],
+            roth: [],
+            'real-estate': [],
+            vehicles: [],
+            other: []
+        };
+    }
+}
+
+// ============================================
+// REPLACE: saveUserPortfolio() function (lines ~315-348)
+// ============================================
+async function saveUserPortfolio() {
+    if (!currentUser) return;
+    
+    console.log('[PF] Saving portfolio via API');
+    
+    try {
+        if (window.frontendApi && window.frontendApi.syncPortfolio) {
+            await window.frontendApi.syncPortfolio();
+            console.log('[PF] Portfolio saved successfully to API');
+        } else {
+            console.warn('[PF] frontendApi not available, cannot save');
+        }
+    } catch (error) {
+        console.error('[PF] Error saving portfolio:', error);
+        showNotification('Failed to save portfolio: ' + error.message, 'error');
+    }
+}
+
+// ============================================
+// REPLACE: handleAssetSubmit() function (lines ~511-682)
+// MODIFY: Add API call after adding to local portfolio
+// ============================================
+async function handleAssetSubmit(event) {
+    event.preventDefault();
+    
+    // Add call counter to detect multiple calls
+    if (!window._assetSubmitCallCount) {
+        window._assetSubmitCallCount = 0;
+    }
+    window._assetSubmitCallCount++;
+    
+    console.log('[PF] Asset form submit handler began - Call #' + window._assetSubmitCallCount);
+    
+    // If this is a duplicate call, stop it
+    if (window._assetSubmitCallCount > 1) {
+        console.log('[PF] DUPLICATE CALL DETECTED - STOPPING');
+        event.stopImmediatePropagation();
+        return false;
+    }
+    
+    // Verify authentication
+    if (!window.frontendApi || !window.frontendApi.isAuthenticated()) {
+        console.log('[PF] Early return: not authenticated');
+        showNotification('Please sign in to save assets to your profile.', 'error');
+        openProfileModal();
+        return false;
+    }
+    
+    // Verify category context
+    if (!currentAddingCategory) {
+        console.log('[PF] Early return: missing category context');
+        showNotification('Category context missing. Please try again.', 'error');
+        return false;
+    }
+    
+    console.log('[PF] Processing asset for category:', currentAddingCategory);
+    
+    const assetNameElement = document.getElementById('assetName');
+    const inputType = document.querySelector('input[name="inputType"]:checked');
+    
+    if (!assetNameElement) {
+        console.log('[PF] Early return: asset name element not found');
+        showNotification('Asset name input not found', 'error');
+        return false;
+    }
+    
+    const assetName = assetNameElement.value.trim();
+    
+    if (!assetName) {
+        console.log('[PF] Early return: missing asset name');
+        showNotification('Please enter an asset name', 'error');
+        return false;
+    }
+    
+    if (!inputType) {
+        console.log('[PF] Early return: no input type selected');
+        showNotification('Please select an input type', 'error');
+        return false;
+    }
+    
+    // Generate asset ID (crypto polyfill)
+    let assetId;
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+        assetId = crypto.randomUUID();
+    } else {
+        assetId = 'asset_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+    }
+    
+    let assetValue = 0;
+    let asset = {
+        id: assetId,
+        name: assetName,
+        value: assetValue,
+        type: inputType.value,
+        category: currentAddingCategory,
+        dateAdded: new Date().toISOString()
+    };
+    
+    if (inputType.value === 'static') {
+        assetValue = parseFloat(document.getElementById('assetValue').value) || 0;
+        assetValue = isFinite(assetValue) ? Math.max(0, assetValue) : 0;
+        
+        if (assetValue <= 0) {
+            console.log('[PF] Early return: invalid asset value');
+            showNotification('Please enter a valid asset value', 'error');
+            return false;
+        }
+        
+        asset.value = assetValue;
+        asset.mode = 'static';
+        console.log('[PF] Static mode - value:', assetValue);
+    } else {
+        // Ticker mode
+        const ticker = document.getElementById('stockTicker').value.trim().toUpperCase();
+        const shares = parseFloat(document.getElementById('dynamicInput').value) || 0;
+        const priceText = document.getElementById('currentPrice').textContent;
+        const price = parseFloat(priceText.replace('$', '').replace(',', '').trim()) || 0;
+        
+        if (!ticker) {
+            console.log('[PF] Early return: missing ticker');
+            showNotification('Please enter a ticker symbol', 'error');
+            return false;
+        }
+        
+        if (shares <= 0) {
+            console.log('[PF] Early return: invalid shares');
+            showNotification('Please enter valid shares', 'error');
+            return false;
+        }
+        
+        if (price <= 0) {
+            console.log('[PF] Early return: invalid price');
+            showNotification('Please fetch a valid price first or use manual price setting', 'error');
+            return false;
+        }
+        
+        assetValue = shares * price;
+        assetValue = isFinite(assetValue) ? Math.max(0, assetValue) : 0;
+        asset.value = assetValue;
+        asset.ticker = ticker;
+        asset.shares = shares;
+        asset.currentPrice = price;
+        asset.mode = 'shares';
+        console.log('[PF] Ticker mode - shares:', shares, 'price:', price, 'total:', assetValue);
+    }
+    
+    // Check for duplicate assets before adding
+    const existingAsset = portfolio[currentAddingCategory].find(a => 
+        a.name === asset.name && 
+        a.ticker === asset.ticker && 
+        Math.abs(a.value - asset.value) < 0.01
+    );
+    
+    if (existingAsset) {
+        console.log('[PF] Duplicate asset detected, not adding:', asset.name);
+        showNotification('Asset already exists in your portfolio', 'warning');
+        return false;
+    }
+    
+    // Add asset to global portfolio state
+    portfolio[currentAddingCategory].push(asset);
+    console.log('[PF] Added asset to global portfolio:', asset.name);
+    
+    // Save to backend API
+    try {
+        if (window.frontendApi && window.frontendApi.addAssetToBackend) {
+            await window.frontendApi.addAssetToBackend(asset, currentAddingCategory);
+            console.log('[PF] Asset saved to backend API');
+        } else {
+            console.warn('[PF] frontendApi not available, asset only saved locally');
+        }
+    } catch (error) {
+        console.error('[PF] Error saving asset to backend:', error);
+        showNotification('Asset added locally but failed to save to server: ' + error.message, 'warning');
+    }
+    
+    // Update UI after successful save
+    closeModals();
+    updateDisplay();
+    updateProfileStats();
+    showNotification('Asset saved to your profile.', 'success');
+    
+    // Reset call counter after successful completion
+    window._assetSubmitCallCount = 0;
+    
+    console.log('[PF] Asset submission complete');
+}
+
+// ============================================
+// REPLACE: removeAsset() function (lines ~946-958)
+// ============================================
+async function removeAsset(category, index) {
+    if (confirm('Are you sure you want to remove this asset?')) {
+        const asset = portfolio[category][index];
+        const assetId = asset.id;
+        
+        // Remove from local portfolio
+        portfolio[category].splice(index, 1);
+        
+        // Delete from backend
+        try {
+            if (window.frontendApi && window.frontendApi.deleteAssetFromBackend && assetId) {
+                await window.frontendApi.deleteAssetFromBackend(assetId);
+                console.log('[PF] Asset deleted from backend');
+            }
+        } catch (error) {
+            console.error('[PF] Error deleting asset from backend:', error);
+            showNotification('Asset removed locally but failed to delete from server: ' + error.message, 'warning');
+        }
+        
+        updateDisplay();
+        viewCategory(category); // Refresh the view
+        showNotification('Asset removed', 'success');
+    }
+}
+
+// ============================================
+// REPLACE: syncPortfolio() function (lines ~961-967)
+// ============================================
+async function syncPortfolio() {
+    if (!currentUser) {
+        showNotification('Please sign in to sync portfolio', 'error');
+        return;
+    }
+    
+    try {
+        if (window.frontendApi && window.frontendApi.syncPortfolio) {
+            await window.frontendApi.syncPortfolio();
+            document.getElementById('lastSyncTime').textContent = 'Just now';
+            showNotification('Portfolio synced successfully!', 'success');
+        } else {
+            showNotification('Sync not available. Please refresh the page.', 'error');
+        }
+    } catch (error) {
+        console.error('[PF] Error syncing portfolio:', error);
+        showNotification('Failed to sync portfolio: ' + error.message, 'error');
+    }
+}
+
+// ============================================
+// MODIFY: DOMContentLoaded initialization (around line 39)
+// ADD: Load frontendApi.js and initialize
+// ============================================
+// In the DOMContentLoaded event listener, ADD this after checking Chart.js:
+/*
+    // Initialize API integration
+    if (typeof window.frontendApi === 'undefined') {
+        console.warn('frontendApi.js not loaded. Make sure to include it before script.js');
+    } else {
+        // Initialize portfolio from API if authenticated
+        checkAuthStatus();
+    }
+    
+    // Load portfolio (handles both signed-in and anonymous users)
+    loadPortfolio();
+*/
+
+

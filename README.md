@@ -1,92 +1,79 @@
-# Portfolio Dashboard
+# FinTrackr — Personal Wealth Dashboard
 
-A modern, interactive portfolio and net worth tracking dashboard built with HTML, CSS, and JavaScript.
+A sophisticated dark-mode dashboard for tracking stocks, crypto, real estate and
+more. Rebuilt from the original vanilla-JS app on a Vercel-native stack.
 
-## Features
+**Stack:** Next.js 16 (App Router, TS) · Tailwind v4 + shadcn/ui (Base UI) ·
+Supabase (Auth + Postgres + Storage) · Recharts · CoinGecko + Finnhub for live
+prices. AI screenshot-import & email summaries (Anthropic Claude via the Vercel
+AI SDK) are planned for phase 2.
 
-- **Interactive Pie Chart**: Visual representation of your portfolio allocation using Chart.js
-- **Multiple Asset Categories**: 
-  - Stocks
-  - Roth IRA
-  - Checking Accounts
-  - Savings Accounts
-  - Cryptocurrency
-  - Real Estate
-  - Vehicles
-  - Other Assets
-- **Real-time Price Updates**: Automatic price fetching for stocks and cryptocurrency with live market data
-- **Category Management**: Click on any category to view and manage individual assets within that category
-- **Asset Sorting**: All assets are automatically sorted by value (highest to lowest) in both category views and the summary section
-- **Dark Mode**: Modern dark theme for comfortable viewing
-- **All Assets Summary**: Complete overview of all assets across all categories, sorted by value
-- **Local Storage**: Your data is saved locally in your browser
-- **Responsive Design**: Works on desktop, tablet, and mobile devices
-- **Modern UI**: Clean, professional design with smooth animations
+> The previous vanilla HTML/CSS/JS app is preserved under [`legacy/`](./legacy).
 
-## How to Use
+## Getting started
 
-1. **Open the Dashboard**: Simply open `index.html` in your web browser
-2. **Add Assets**: Click the "+ Add" button on any asset category card
-3. **Choose Input Type**: For stocks and crypto, you can either:
-   - Enter a ticker symbol and quantity (auto-updates with live prices)
-   - Enter a static value
-4. **View Category Details**: Click on any category card to see individual assets within that category
-5. **View All Assets**: Scroll down to see the "All Assets Summary" section with all assets sorted by value
-6. **Real-time Updates**: Stock and crypto prices automatically update every 5 minutes
+### 1. Install
 
-## Getting Started
-
-1. Download all files to a folder on your computer
-2. Open `index.html` in your web browser
-3. The dashboard starts with all categories at $0 - no sample data
-4. Start adding your own assets by clicking the "+ Add" buttons
-5. For stocks and crypto, you can enter ticker symbols and quantities for automatic price updates
-
-## Data Storage
-
-- All your portfolio data is stored locally in your browser's localStorage
-- Your data persists between browser sessions
-- No data is sent to external servers
-
-## Customization
-
-You can easily customize the dashboard by:
-
-- **Adding New Categories**: Edit the `portfolio` object in `script.js`
-- **Changing Colors**: Modify the color scheme in `styles.css`
-- **Adding Features**: Extend the JavaScript functionality
-
-## Browser Compatibility
-
-- Chrome (recommended)
-- Firefox
-- Safari
-- Edge
-
-## File Structure
-
-```
-portfolio-dashboard/
-├── index.html          # Main HTML file
-├── styles.css          # CSS styling
-├── script.js           # JavaScript functionality
-└── README.md           # This file
+```bash
+npm install
 ```
 
-## Future Enhancements
+### 2. Create a Supabase project & apply the schema
 
-Potential features to add:
-- Asset performance tracking
-- Historical data visualization
-- Export/import functionality
-- Goal setting and tracking
-- Investment recommendations
-- Real-time stock prices (with API integration)
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query →** paste [`supabase/schema.sql`](./supabase/schema.sql) → **Run**.
+   This creates `profiles`, `portfolios`, `assets` (all with row-level security),
+   the storage buckets, and the new-user trigger.
+3. **Authentication → Sign In / Providers:** enable **Email** and enable
+   **Anonymous sign-ins** (required for the friction-free guest experience).
+   Optionally disable “Confirm email” so guest→account upgrades are instant.
 
-## Support
+### 3. Configure env vars
 
-This is a personal project. Feel free to modify and enhance it for your own use!
+```bash
+cp .env.local.example .env.local
+```
 
-## License
+Fill in from **Supabase → Project Settings → API**:
 
-This project is open source and available under the MIT License. 
+| Var | Where |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon public key |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role key (server only) |
+| `FINNHUB_API_KEY` | [finnhub.io](https://finnhub.io) — stock quotes (free, 60/min) |
+| `COINGECKO_DEMO_API_KEY` | [CoinGecko Demo](https://www.coingecko.com/en/api/pricing) — crypto (free, 100/min) |
+| `RENTCAST_API_KEY` | [rentcast.io](https://www.rentcast.io/api) — real-estate AVM (free Developer tier ~50/mo) |
+| `ANTHROPIC_API_KEY` | _phase 2 (AI)_ |
+| `RESEND_API_KEY` | _phase 2 (email)_ |
+
+Live pricing degrades gracefully: any provider whose key is missing simply falls
+back to manual entry (the modal tells you which one isn't set up). Prices refresh
+on page load and via the header refresh button; real-estate estimates are cached
+24h to protect RentCast's small free quota.
+
+### 4. Run
+
+```bash
+npm run dev      # http://localhost:3000
+npm run build    # production build
+```
+
+## How it works
+
+- **Silent sign-in** — landing creates an anonymous Supabase session so you can add
+  assets immediately. Creating an account (`updateUser`) links credentials to the
+  same user id, so guest assets carry over with no data loss.
+- **Live pricing** — the Add-Asset modal debounces ticker input and calls
+  `/api/quote/crypto` (CoinGecko) or `/api/quote/stock` (Finnhub). Keys stay
+  server-side; nothing is exposed to the browser.
+- **Allocation donut** — click the center label to rename the portfolio; click a
+  legend swatch to recolor a category. Both persist to `portfolios`.
+- **Security** — every table enforces `auth.uid() = user_id` via RLS.
+
+## Deploy (GitHub → Vercel)
+
+1. Push to GitHub.
+2. Import the repo at [vercel.com/new](https://vercel.com/new) (Next.js auto-detected).
+3. Add the env vars above in **Project Settings → Environment Variables**.
+4. Deploy.
