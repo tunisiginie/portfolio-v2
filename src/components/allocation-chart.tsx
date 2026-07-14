@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cell, Pie, PieChart } from "recharts";
-import { Pencil } from "lucide-react";
+import { ChevronDown, ChevronUp, Pencil } from "lucide-react";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { ColorPicker } from "@/components/color-picker";
 import { CATEGORIES, categoryColor, categoryLabel, type CategorySlug } from "@/lib/categories";
@@ -12,6 +12,7 @@ export function AllocationChart() {
   const { assets, portfolio, totalBalance, renamePortfolio, setCategoryColor } = usePortfolio();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState("");
+  const [open, setOpen] = useState(true);
 
   // recharts' ResponsiveContainer fails to measure under React 19 here (stays
   // 0×0), so we size the PieChart ourselves. The donut diameter is governed by
@@ -70,6 +71,20 @@ export function AllocationChart() {
 
   return (
     <div className="flex flex-col items-center gap-4">
+      {/* Header + minimize toggle */}
+      <div className="flex w-full items-center justify-between">
+        <span className="text-sm font-medium text-muted-foreground">Allocation</span>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? "Minimize allocation" : "Expand allocation"}
+          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+        </button>
+      </div>
+
+      {open && (
+        <>
       <div ref={wrapRef} className="relative flex h-56 w-full items-center justify-center">
         <PieChart width={chartW} height={CHART_HEIGHT}>
           <Pie
@@ -141,6 +156,8 @@ export function AllocationChart() {
           );
         })}
       </ul>
+        </>
+      )}
     </div>
   );
 }

@@ -35,13 +35,13 @@ export function PersistenceBanner({ onLogin }: Props) {
   return (
     <div
       role="alert"
-      className={`relative flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${
-        isLocal
-          ? "border-warning/30 bg-warning/10 text-warning"
-          : "border-primary/30 bg-primary/10 text-primary-foreground"
+      className={`relative flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm text-foreground ${
+        isLocal ? "border-warning/30 bg-warning/10" : "border-primary/30 bg-primary/10"
       }`}
     >
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 opacity-80" />
+      <AlertTriangle
+        className={`mt-0.5 size-4 shrink-0 ${isLocal ? "text-warning" : "text-primary"}`}
+      />
 
       <div className="flex-1">
         {isLocal ? (
@@ -57,7 +57,7 @@ export function PersistenceBanner({ onLogin }: Props) {
         )}
         <button
           onClick={() => { dismiss(); onLogin(); }}
-          className="font-semibold underline underline-offset-2 hover:opacity-80"
+          className="font-semibold text-primary underline underline-offset-2 hover:opacity-80"
         >
           Create a free account to save it permanently →
         </button>

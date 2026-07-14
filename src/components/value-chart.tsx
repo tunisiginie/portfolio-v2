@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { Area, AreaChart, Tooltip, YAxis } from "recharts";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { formatCurrency, formatPercent } from "@/lib/format";
@@ -9,6 +10,7 @@ const GREEN = "#00c805";
 const RED = "#ff5000";
 
 const RANGES = [
+  { key: "1D", days: 1, label: "Today" },
   { key: "1W", days: 7, label: "Past week" },
   { key: "1M", days: 30, label: "Past month" },
   { key: "3M", days: 90, label: "Past 3 months" },
@@ -23,6 +25,7 @@ const CHART_HEIGHT = 160;
 export function ValueChart() {
   const { valueSeries, totalBalance, historyLoading } = usePortfolio();
   const [range, setRange] = useState<RangeKey>("1M");
+  const [open, setOpen] = useState(true);
 
   // recharts' ResponsiveContainer doesn't measure under React 19 here, so we
   // size the chart ourselves (same approach as the allocation donut).
@@ -79,16 +82,27 @@ export function ValueChart() {
 
   return (
     <div>
-      {/* Range performance readout */}
-      <div className={`flex items-center gap-1.5 text-sm font-medium ${gain ? "text-success" : "text-destructive"}`}>
-        <span className="nums">
-          {gain ? "+" : ""}
-          {formatCurrency(change)}
-        </span>
-        <span className="nums opacity-70">({formatPercent(pct)})</span>
-        <span className="text-xs font-normal text-muted-foreground">{rangeLabel}</span>
+      {/* Range performance readout + minimize toggle */}
+      <div className="flex items-center justify-between gap-2">
+        <div className={`flex items-center gap-1.5 text-sm font-medium ${gain ? "text-success" : "text-destructive"}`}>
+          <span className="nums">
+            {gain ? "+" : ""}
+            {formatCurrency(change)}
+          </span>
+          <span className="nums opacity-70">({formatPercent(pct)})</span>
+          <span className="text-xs font-normal text-muted-foreground">{rangeLabel}</span>
+        </div>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? "Minimize chart" : "Expand chart"}
+          className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+        </button>
       </div>
 
+      {open && (
+        <>
       <div ref={wrapRef} className="relative mt-2 w-full" style={{ height: CHART_HEIGHT }}>
         {data.length > 1 && (
           <AreaChart
@@ -146,6 +160,8 @@ export function ValueChart() {
           </button>
         ))}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -170,7 +170,30 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        {children}
+        {/* Footer signature — the tree mark (room for a second image later). */}
+        <footer className="mt-8 flex items-center justify-center gap-3 pb-2 opacity-40">
+          <Image
+            src="/logo-tree.png"
+            alt=""
+            width={20}
+            height={20}
+            aria-hidden
+            className="size-5 object-contain"
+          />
+        </footer>
+      </main>
+
+      {/* Side signature — subtle, desktop only (there's margin beside the column). */}
+      <Image
+        src="/logo-tree.png"
+        alt=""
+        width={24}
+        height={24}
+        aria-hidden
+        className="pointer-events-none fixed left-3 top-1/2 hidden size-6 -translate-y-1/2 object-contain opacity-30 lg:block"
+      />
 
       {/* Bottom navigation (shown on every breakpoint) */}
       <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] items-center justify-around border-t border-border bg-background px-2 py-2 lg:max-w-3xl">

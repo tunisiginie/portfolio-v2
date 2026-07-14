@@ -56,7 +56,7 @@
   --card-foreground: #16181c;
   --popover: #ffffff;
   --popover-foreground: #16181c;
-  --primary: #00c805; /* Robinhood green */
+  --primary: #3c51a3; /* tree-trunk indigo (brand accent) */
   --primary-foreground: #ffffff;
   --secondary: #f3f4f6;
   --secondary-foreground: #16181c;
@@ -64,12 +64,12 @@
   --muted-foreground: #6b7177;
   --accent: #f3f4f6;
   --accent-foreground: #16181c;
-  --destructive: #ff5000; /* Robinhood red/orange */
-  --success: #00c805;
+  --destructive: #ff5000; /* Robinhood red/orange — losses */
+  --success: #00c805; /* green — gains */
   --warning: #f5a623;
   --border: rgba(0, 0, 0, 0.08);
   --input: rgba(0, 0, 0, 0.14);
-  --ring: #00c805;
+  --ring: #3c51a3;
 
   /* Allocation donut + accents — calm, professional sequence */
   --chart-1: #00c805; /* green  */
@@ -93,8 +93,8 @@
   --card-foreground: #f7f8f8;
   --popover: #161618;
   --popover-foreground: #f7f8f8;
-  --primary: #00c805;
-  --primary-foreground: #06140a;
+  --primary: #6172d6; /* lightened tree-trunk indigo for dark-mode legibility */
+  --primary-foreground: #ffffff;
   --secondary: #1d1d20;
   --secondary-foreground: #f7f8f8;
   --muted: #1a1a1c;
@@ -106,7 +106,7 @@
   --warning: #f5a623;
   --border: rgba(255, 255, 255, 0.1);
   --input: rgba(255, 255, 255, 0.16);
-  --ring: #00c805;
+  --ring: #6172d6;
 
   --chart-1: #00c805;
   --chart-2: #1cc9b0;
