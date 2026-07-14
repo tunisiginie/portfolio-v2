@@ -9,6 +9,8 @@ export interface Asset {
   portfolio_id: string | null;
   category: CategorySlug;
   name: string;
+  /** Optional folder/account this asset is grouped under (e.g. "LPL Financial"). */
+  group_name: string | null;
   ticker: string | null;
   shares: number | null;
   address: string | null;
@@ -28,6 +30,7 @@ export type NewAsset = Pick<Asset, "category" | "name"> &
   Partial<
     Pick<
       Asset,
+      | "group_name"
       | "ticker"
       | "shares"
       | "address"

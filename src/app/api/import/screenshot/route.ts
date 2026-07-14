@@ -31,6 +31,7 @@ const SCHEMA = {
         properties: {
           category: { type: "string", enum: CATEGORY_ENUM },
           name: { type: "string" },
+          group_name: nullableString, // brokerage/app the holdings belong to
           ticker: nullableString, // e.g. AAPL, BTC — null for non-tradable
           shares: nullableNumber, // units held, if shown
           value: { type: "number" }, // current market value (USD)
@@ -40,6 +41,7 @@ const SCHEMA = {
         required: [
           "category",
           "name",
+          "group_name",
           "ticker",
           "shares",
           "value",
@@ -56,6 +58,7 @@ const SYSTEM = `You extract investment/asset holdings from a screenshot of a bro
 Rules:
 - Return one entry per distinct holding you can see.
 - category must be one of: stocks, crypto, checking, savings, roth, real-estate, vehicles, other. Map ETFs/equities to "stocks"; coins/tokens to "crypto"; cash/HYSA to "savings"; bank balances to "checking"; retirement accounts to "roth"; property to "real-estate".
+- group_name: the brokerage / app / institution these holdings belong to, inferred from the screenshot's header, logo, or branding (e.g. "LPL Financial", "Robinhood", "Coinbase", "Fidelity", "Chase"). Use the same string for every holding in the image. Null only if there's no identifiable source.
 - ticker: the trading symbol for stocks/crypto (uppercase), otherwise null.
 - value: the current market value in USD as a number (no symbols/commas).
 - shares, cost_basis_total, purchase_date: include only if visible, else null.
@@ -64,6 +67,7 @@ Rules:
 interface Candidate {
   category: string;
   name: string;
+  group_name: string | null;
   ticker: string | null;
   shares: number | null;
   value: number;

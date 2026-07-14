@@ -23,6 +23,7 @@ const EMPTY = {
   ticker: "",
   shares: "",
   address: "",
+  folder: "",
   manualValue: "",
   costBasis: "",
   apy: "",
@@ -44,8 +45,15 @@ export function AddAssetDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { addAsset } = usePortfolio();
+  const { addAsset, assets } = usePortfolio();
   const [form, setForm] = useState(EMPTY);
+  const existingFolders = Array.from(
+    new Set(
+      assets
+        .map((a) => a.group_name?.trim())
+        .filter((g): g is string => Boolean(g)),
+    ),
+  );
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<QuoteError | null>(null);
   const [pricing, setPricing] = useState(false);
@@ -138,6 +146,7 @@ export function AddAssetDialog({
       {
         category: form.category,
         name: form.name.trim(),
+        group_name: form.folder.trim() || undefined,
         ticker: isSymbol ? form.ticker.trim() || undefined : undefined,
         shares: isSymbol && Number.isFinite(sharesNum) ? sharesNum : undefined,
         address: isAddress ? form.address.trim() || undefined : undefined,
@@ -192,6 +201,22 @@ export function AddAssetDialog({
                 isSymbol ? "Apple" : isAddress ? "Primary residence" : "Savings account"
               }
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="folder">Account / Folder (optional)</Label>
+            <Input
+              id="folder"
+              value={form.folder}
+              onChange={(e) => set("folder", e.target.value)}
+              list="add-folder-suggestions"
+              placeholder="LPL Financial"
+            />
+            <datalist id="add-folder-suggestions">
+              {existingFolders.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
           </div>
 
           {/* Symbol pricing: ticker + shares */}

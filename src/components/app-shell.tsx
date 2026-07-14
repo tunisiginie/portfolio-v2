@@ -157,7 +157,7 @@ export function AppShell({
   ];
 
   return (
-    <div className="relative mx-auto flex min-h-dvh w-full max-w-[480px] flex-col px-4 pb-28 lg:max-w-3xl lg:pb-8">
+    <div className="relative mx-auto flex min-h-dvh w-full max-w-[480px] flex-col px-4 pb-28 lg:max-w-3xl">
       <header className="sticky top-0 z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-b border-border bg-background px-4 py-3">
         <Logo />
         <div className="flex shrink-0 items-center gap-2">
@@ -172,8 +172,8 @@ export function AppShell({
 
       <main className="flex-1">{children}</main>
 
-      {/* Mobile bottom navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] items-center justify-around border-t border-border bg-background px-2 py-2 lg:hidden">
+      {/* Bottom navigation (shown on every breakpoint) */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] items-center justify-around border-t border-border bg-background px-2 py-2 lg:max-w-3xl">
         {nav.map(({ icon: Icon, label, onClick, primary }) => (
           <button
             key={label}

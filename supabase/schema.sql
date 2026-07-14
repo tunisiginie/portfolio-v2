@@ -76,6 +76,7 @@ create table if not exists public.assets (
   portfolio_id     uuid references public.portfolios (id) on delete cascade,
   category         text not null,
   name             text not null,
+  group_name       text,                            -- optional folder/account grouping
   ticker           text,
   shares           numeric,
   address          text,                            -- real-estate AVM lookup
@@ -94,6 +95,7 @@ create table if not exists public.assets (
 alter table public.assets add column if not exists address text;
 alter table public.assets add column if not exists apy numeric;
 alter table public.assets add column if not exists last_priced_at timestamptz;
+alter table public.assets add column if not exists group_name text;
 
 create index if not exists assets_user_id_idx on public.assets (user_id);
 

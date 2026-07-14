@@ -116,6 +116,8 @@ interface PortfolioContextValue {
     },
   ) => Promise<void>;
   removeAsset: (id: string) => Promise<void>;
+  /** Patch an existing asset (e.g. rename, reassign folder). */
+  updateAsset: (id: string, patch: Partial<Asset>) => Promise<void>;
   /** Contribution log driving cost basis + the value-over-time chart. */
   transactions: Transaction[];
   addTransaction: (input: NewTransaction) => Promise<void>;
@@ -493,6 +495,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         portfolio_id: portfolio?.id ?? null,
         category: input.category,
         name: input.name,
+        group_name: input.group_name ?? null,
         ticker: input.ticker ?? null,
         shares: input.shares ?? null,
         address: input.address ?? null,
@@ -570,6 +573,28 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         assetsRef.current = prevAssets;
         txnsRef.current = prevTxns;
         toast.error("Couldn't remove asset");
+      }
+    },
+    [supabase, portfolio, storageMode],
+  );
+
+  const updateAsset = useCallback(
+    async (id: string, patch: Partial<Asset>) => {
+      const prev = assetsRef.current;
+      const next = prev.map((a) => (a.id === id ? { ...a, ...patch } : a));
+      setAssets(next);
+      assetsRef.current = next;
+
+      if (storageMode === "local") {
+        writeLocal(next, portfolio ?? readLocalPortfolio());
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase.from("assets").update(patch).eq("id", id);
+      if (error) {
+        setAssets(prev);
+        assetsRef.current = prev;
+        toast.error("Couldn't update asset");
       }
     },
     [supabase, portfolio, storageMode],
@@ -745,6 +770,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     refreshPrices,
     addAsset,
     removeAsset,
+    updateAsset,
     transactions,
     addTransaction,
     removeTransaction,

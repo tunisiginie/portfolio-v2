@@ -17,6 +17,7 @@ import { CATEGORIES, isTradable, type CategorySlug } from "@/lib/categories";
 interface Candidate {
   category: CategorySlug;
   name: string;
+  group_name: string | null;
   ticker: string | null;
   shares: number | null;
   value: number;
@@ -50,39 +51,64 @@ export function ImportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { addAsset } = usePortfolio();
+  const { addAsset, assets } = usePortfolio();
   const fileRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [rows, setRows] = useState<Candidate[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [analyzeCount, setAnalyzeCount] = useState(0);
+
+  // Existing folder names, for the review-row datalist suggestions.
+  const existingFolders = Array.from(
+    new Set(
+      assets
+        .map((a) => a.group_name?.trim())
+        .filter((g): g is string => Boolean(g)),
+    ),
+  );
 
   function reset() {
     setPhase("idle");
     setRows([]);
     setError(null);
+    setAnalyzeCount(0);
   }
 
-  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError(null);
-    setPhase("analyzing");
+  /** Analyze one screenshot; never throws — returns its candidates or an error code. */
+  async function analyzeImage(
+    image: string,
+  ): Promise<{ assets: Omit<Candidate, "include">[]; error?: string }> {
     try {
-      const image = await readAsDataUrl(file);
       const res = await fetch("/api/import/screenshot", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ image }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setError(ERROR_TEXT[data?.error] ?? ERROR_TEXT.error);
-        setPhase("idle");
-        return;
-      }
-      const found = (data.assets ?? []) as Omit<Candidate, "include">[];
+      if (!res.ok) return { assets: [], error: (data?.error as string) ?? "error" };
+      return { assets: (data.assets ?? []) as Omit<Candidate, "include">[] };
+    } catch {
+      return { assets: [], error: "error" };
+    }
+  }
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setError(null);
+    setAnalyzeCount(files.length);
+    setPhase("analyzing");
+    try {
+      const images = await Promise.all(files.map(readAsDataUrl));
+      const results = await Promise.all(images.map(analyzeImage));
+      const found = results.flatMap((r) => r.assets);
       if (found.length === 0) {
-        setError("No holdings were detected in that image.");
+        const firstError = results.find((r) => r.error)?.error;
+        setError(
+          firstError
+            ? (ERROR_TEXT[firstError] ?? ERROR_TEXT.error)
+            : "No holdings were detected in those images.",
+        );
         setPhase("idle");
         return;
       }
@@ -110,6 +136,7 @@ export function ImportDialog({
         {
           category: r.category,
           name: r.name.trim(),
+          group_name: r.group_name?.trim() || undefined,
           ticker: tradable ? r.ticker!.trim().toUpperCase() : undefined,
           shares: tradable && r.shares ? r.shares : undefined,
           value: r.value,
@@ -153,7 +180,7 @@ export function ImportDialog({
               className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-secondary/40 px-4 py-8 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
               <Upload className="size-6" />
-              Choose a screenshot (PNG, JPG, WebP)
+              Choose screenshots (PNG, JPG, WebP) — select one or many
             </button>
             {error && <p className="text-sm text-warning">{error}</p>}
           </div>
@@ -162,7 +189,9 @@ export function ImportDialog({
         {phase === "analyzing" && (
           <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
             <Loader2 className="size-6 animate-spin" />
-            Reading your screenshot…
+            {analyzeCount > 1
+              ? `Reading ${analyzeCount} screenshots…`
+              : "Reading your screenshot…"}
           </div>
         )}
 
@@ -245,6 +274,13 @@ export function ImportDialog({
                       />
                     )}
                   </div>
+                  <Input
+                    value={r.group_name ?? ""}
+                    onChange={(e) => patch(i, { group_name: e.target.value || null })}
+                    list="import-folder-suggestions"
+                    className="mt-2 h-8 text-xs"
+                    placeholder="Folder / account (optional)"
+                  />
                 </div>
               ))}
             </div>
@@ -267,10 +303,17 @@ export function ImportDialog({
           </div>
         )}
 
+        <datalist id="import-folder-suggestions">
+          {existingFolders.map((f) => (
+            <option key={f} value={f} />
+          ))}
+        </datalist>
+
         <input
           ref={fileRef}
           type="file"
           accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
           onChange={onFile}
           className="hidden"
         />
