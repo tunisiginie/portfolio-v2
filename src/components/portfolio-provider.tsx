@@ -121,6 +121,11 @@ interface PortfolioContextValue {
   removeAsset: (id: string) => Promise<void>;
   /** Patch an existing asset (e.g. rename, reassign folder). */
   updateAsset: (id: string, patch: Partial<Asset>) => Promise<void>;
+  /** Rename a folder and/or move all its assets to another asset class. */
+  updateFolder: (
+    from: { category: string; name: string },
+    patch: { name?: string; category?: string },
+  ) => Promise<void>;
   /** Contribution log driving cost basis + the value-over-time chart. */
   transactions: Transaction[];
   addTransaction: (input: NewTransaction) => Promise<void>;
@@ -621,6 +626,44 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     [supabase, portfolio, storageMode],
   );
 
+  /** Rename a folder and/or move every asset in it to a different asset class. */
+  const updateFolder = useCallback(
+    async (
+      from: { category: string; name: string },
+      patch: { name?: string; category?: string },
+    ) => {
+      const newName = (patch.name ?? from.name).trim() || from.name;
+      const newCategory = patch.category ?? from.category;
+      const inFolder = (a: Asset) =>
+        a.category === from.category && (a.group_name?.trim() ?? "") === from.name;
+      // Moving into a non-tradable class shouldn't leave a stale LIVE flag.
+      const assetPatch: Partial<Asset> = { group_name: newName, category: newCategory };
+      if (!isTradableCategory(newCategory)) assetPatch.pricing_mode = "MANUAL";
+
+      const prev = assetsRef.current;
+      const next = prev.map((a) => (inFolder(a) ? { ...a, ...assetPatch } : a));
+      setAssets(next);
+      assetsRef.current = next;
+
+      if (storageMode === "local") {
+        writeLocal(next, portfolio ?? readLocalPortfolio());
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase
+        .from("assets")
+        .update(assetPatch)
+        .eq("category", from.category)
+        .eq("group_name", from.name);
+      if (error) {
+        setAssets(prev);
+        assetsRef.current = prev;
+        toast.error("Couldn't update folder");
+      }
+    },
+    [supabase, portfolio, storageMode],
+  );
+
   const renamePortfolio = useCallback(
     async (name: string) => {
       if (!portfolio) return;
@@ -903,6 +946,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     addAsset,
     removeAsset,
     updateAsset,
+    updateFolder,
     transactions,
     addTransaction,
     removeTransaction,

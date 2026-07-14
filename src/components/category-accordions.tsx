@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { TransactionsDialog } from "@/components/transactions-dialog";
 import { EditAssetDialog } from "@/components/edit-asset-dialog";
+import { EditFolderDialog, type FolderRef } from "@/components/edit-folder-dialog";
 import { AddCategoryDialog } from "@/components/add-category-dialog";
 import { categoryColor, resolveCategories, type CategoryMeta } from "@/lib/categories";
 import { formatCurrency } from "@/lib/format";
@@ -93,33 +94,44 @@ function FolderGroup({
   items,
   open,
   onToggle,
+  onEditFolder,
   ...handlers
 }: {
   name: string;
   items: Asset[];
   open: boolean;
   onToggle: () => void;
+  onEditFolder: () => void;
 } & RowHandlers) {
   const subtotal = items.reduce((s, a) => s + (Number(a.value) || 0), 0);
   return (
     <li>
-      <button
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-secondary/60"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <Folder className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate text-sm font-medium">{name}</span>
-          <span className="text-xs text-muted-foreground">({items.length})</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          <span className="nums text-sm">{formatCurrency(subtotal)}</span>
-          <ChevronDown
-            className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-          />
-        </span>
-      </button>
+      <div className="flex items-center gap-1 rounded-lg pr-1 hover:bg-secondary/60">
+        <button
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex flex-1 items-center justify-between gap-3 rounded-lg px-2 py-2"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Folder className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate text-sm font-medium">{name}</span>
+            <span className="text-xs text-muted-foreground">({items.length})</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="nums text-sm">{formatCurrency(subtotal)}</span>
+            <ChevronDown
+              className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+            />
+          </span>
+        </button>
+        <button
+          onClick={onEditFolder}
+          aria-label={`Edit folder ${name}`}
+          className="shrink-0 px-1 py-2 text-muted-foreground/60 transition-colors hover:text-foreground"
+        >
+          <Pencil className="size-4" />
+        </button>
+      </div>
       {open && (
         <ul className="ml-4 space-y-1 border-l border-border pl-2">
           {items.map((a) => (
@@ -154,6 +166,7 @@ function CategorySection({
   toggleFolder,
   onAddAsset,
   onDeleteType,
+  onEditFolder,
   rowHandlers,
 }: {
   group: Group;
@@ -163,6 +176,7 @@ function CategorySection({
   toggleFolder: (key: string) => void;
   onAddAsset?: (slug?: string) => void;
   onDeleteType: (group: Group) => void;
+  onEditFolder: (category: string, name: string) => void;
   rowHandlers: RowHandlers;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -183,7 +197,7 @@ function CategorySection({
       ref={setNodeRef}
       style={style}
       {...attributes}
-      className="glass touch-none overflow-hidden rounded-2xl"
+      className="glass overflow-hidden rounded-2xl"
     >
       <AccordionItem value={group.slug} className="border-0">
         <div className="flex items-center pr-2 pl-1">
@@ -252,6 +266,7 @@ function CategorySection({
                     items={items}
                     open={openFolders.has(key)}
                     onToggle={() => toggleFolder(key)}
+                    onEditFolder={() => onEditFolder(group.slug, folderName)}
                     {...rowHandlers}
                   />
                 );
@@ -284,6 +299,7 @@ export function CategoryAccordions({
   } = usePortfolio();
   const [txnAssetId, setTxnAssetId] = useState<string | null>(null);
   const [editAsset, setEditAsset] = useState<Asset | null>(null);
+  const [editFolder, setEditFolder] = useState<FolderRef | null>(null);
   const [openFolders, setOpenFolders] = useState<Set<string>>(new Set());
   const [addTypeOpen, setAddTypeOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Group | null>(null);
@@ -367,6 +383,7 @@ export function CategoryAccordions({
                     toggleFolder={toggleFolder}
                     onAddAsset={onAddAsset}
                     onDeleteType={onDeleteType}
+                    onEditFolder={(category, name) => setEditFolder({ category, name })}
                     rowHandlers={rowHandlers}
                   />
                 );
@@ -394,6 +411,11 @@ export function CategoryAccordions({
         asset={editAsset}
         open={editAsset !== null}
         onOpenChange={(o) => !o && setEditAsset(null)}
+      />
+      <EditFolderDialog
+        folder={editFolder}
+        open={editFolder !== null}
+        onOpenChange={(o) => !o && setEditFolder(null)}
       />
       <AddCategoryDialog open={addTypeOpen} onOpenChange={setAddTypeOpen} />
 
