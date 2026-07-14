@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { fetchCryptoQuote, fetchStockQuote } from "@/lib/quotes";
 
 // Reads a screenshot of someone's holdings with Claude vision and returns
 // structured candidate assets for the user to review before importing.
@@ -70,6 +71,27 @@ interface Candidate {
   purchase_date: string | null;
 }
 
+// A screenshot summary often shows a dollar value but no share/coin count. A
+// LIVE-priced holding is valued as `unitPrice × shares`, so without a quantity
+// its value would later be recomputed as the unit price. Derive the implied
+// quantity from `value ÷ current price` so the holding tracks the market
+// correctly. If the price lookup fails we leave shares null (the quote endpoint
+// then leaves the imported value untouched).
+async function deriveMissingShares(assets: Candidate[]): Promise<void> {
+  await Promise.all(
+    assets.map(async (a) => {
+      const tradable = a.category === "stocks" || a.category === "crypto";
+      const ticker = a.ticker?.trim();
+      if (!tradable || !ticker || a.shares != null || !(a.value > 0)) return;
+      const quote =
+        a.category === "crypto"
+          ? await fetchCryptoQuote(ticker)
+          : await fetchStockQuote(ticker);
+      if (quote.ok && quote.value > 0) a.shares = a.value / quote.value;
+    }),
+  );
+}
+
 function parseDataUrl(image: string): { media_type: string; data: string } | null {
   const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(image.trim());
   if (!m) return null;
@@ -130,7 +152,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ assets: [] });
     }
     const data = JSON.parse(text.text) as { assets?: Candidate[] };
-    return NextResponse.json({ assets: data.assets ?? [] });
+    const assets = data.assets ?? [];
+    await deriveMissingShares(assets);
+    return NextResponse.json({ assets });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) {
       return NextResponse.json({ error: "rate_limited" }, { status: 429 });

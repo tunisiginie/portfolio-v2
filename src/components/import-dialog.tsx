@@ -196,7 +196,7 @@ export function ImportDialog({
                       <Trash2 className="size-4" />
                     </button>
                   </div>
-                  <div className="mt-2 grid grid-cols-4 gap-2">
+                  <div className="mt-2 grid grid-cols-6 gap-2">
                     <select
                       value={r.category}
                       onChange={(e) => patch(i, { category: e.target.value as CategorySlug })}
@@ -208,19 +208,42 @@ export function ImportDialog({
                         </option>
                       ))}
                     </select>
-                    <Input
-                      value={r.ticker ?? ""}
-                      onChange={(e) => patch(i, { ticker: e.target.value || null })}
-                      className="h-8 text-xs uppercase"
-                      placeholder="Ticker"
-                    />
-                    <Input
-                      inputMode="decimal"
-                      value={String(r.value || "")}
-                      onChange={(e) => patch(i, { value: parseFloat(e.target.value) || 0 })}
-                      className="h-8 text-xs"
-                      placeholder="Value $"
-                    />
+                    {isTradable(r.category) ? (
+                      <>
+                        <Input
+                          value={r.ticker ?? ""}
+                          onChange={(e) => patch(i, { ticker: e.target.value || null })}
+                          className="col-span-2 h-8 text-xs uppercase"
+                          placeholder="Ticker"
+                        />
+                        <Input
+                          inputMode="decimal"
+                          value={r.shares != null ? String(r.shares) : ""}
+                          onChange={(e) =>
+                            patch(i, {
+                              shares: e.target.value ? parseFloat(e.target.value) : null,
+                            })
+                          }
+                          className="h-8 text-xs"
+                          placeholder="Units"
+                        />
+                        <Input
+                          inputMode="decimal"
+                          value={String(r.value || "")}
+                          onChange={(e) => patch(i, { value: parseFloat(e.target.value) || 0 })}
+                          className="h-8 text-xs"
+                          placeholder="$"
+                        />
+                      </>
+                    ) : (
+                      <Input
+                        inputMode="decimal"
+                        value={String(r.value || "")}
+                        onChange={(e) => patch(i, { value: parseFloat(e.target.value) || 0 })}
+                        className="col-span-4 h-8 text-xs"
+                        placeholder="Value $"
+                      />
+                    )}
                   </div>
                 </div>
               ))}

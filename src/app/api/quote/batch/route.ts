@@ -31,8 +31,11 @@ async function priceItem(
         ? await fetchCryptoQuote(symbol)
         : await fetchStockQuote(symbol);
     if (!result.ok) return null;
-    const units = item.shares && item.shares > 0 ? item.shares : 1;
-    return { id: item.id, value: result.value * units };
+    // Never fabricate a quantity. Without a known share/coin count we can't value
+    // the holding, so skip it (leaving its stored value untouched) rather than
+    // collapsing it to the unit price (e.g. 1 XRP = $1.07).
+    if (!item.shares || item.shares <= 0) return null;
+    return { id: item.id, value: result.value * item.shares };
   }
 
   if (category === "real-estate") {
