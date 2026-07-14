@@ -13,12 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
-import { CATEGORIES, CATEGORY_MAP, type CategorySlug } from "@/lib/categories";
+import { mergedCategoryMap, resolveCategories } from "@/lib/categories";
 import { formatCurrency } from "@/lib/format";
 import type { Quote, QuoteError } from "@/lib/types";
 
 const EMPTY = {
-  category: "stocks" as CategorySlug,
+  category: "stocks" as string,
   name: "",
   ticker: "",
   shares: "",
@@ -41,12 +41,16 @@ const ERROR_TEXT: Record<QuoteError, string> = {
 export function AddAssetDialog({
   open,
   onOpenChange,
+  initialCategory,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Preselect an asset class when the dialog opens (e.g. from an empty section). */
+  initialCategory?: string;
 }) {
-  const { addAsset, assets } = usePortfolio();
+  const { addAsset, assets, customCategories, categoryOrder } = usePortfolio();
   const [form, setForm] = useState(EMPTY);
+  const categories = resolveCategories(customCategories, categoryOrder);
   const existingFolders = Array.from(
     new Set(
       assets
@@ -59,7 +63,7 @@ export function AddAssetDialog({
   const [pricing, setPricing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const meta = CATEGORY_MAP[form.category];
+  const meta = mergedCategoryMap(customCategories)[form.category];
   const kind = meta?.pricing ?? "none";
   const isSymbol = kind === "symbol";
   const isAddress = kind === "address";
@@ -68,14 +72,16 @@ export function AddAssetDialog({
     setForm((f) => ({ ...f, [key]: value }));
   }
 
-  // Reset on close
+  // Reset on close; seed the preset class on open.
   useEffect(() => {
     if (!open) {
       setForm(EMPTY);
       setQuote(null);
       setQuoteError(null);
+    } else if (initialCategory) {
+      setForm({ ...EMPTY, category: initialCategory });
     }
-  }, [open]);
+  }, [open, initialCategory]);
 
   // Debounced live quote: keyed on ticker (symbol) or address (real estate).
   const lookup = isSymbol ? form.ticker.trim() : isAddress ? form.address.trim() : "";
@@ -180,10 +186,10 @@ export function AddAssetDialog({
             <select
               id="category"
               value={form.category}
-              onChange={(e) => set("category", e.target.value as CategorySlug)}
+              onChange={(e) => set("category", e.target.value)}
               className="h-9 w-full rounded-lg border border-input bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c.slug} value={c.slug}>
                   {c.label}
                 </option>

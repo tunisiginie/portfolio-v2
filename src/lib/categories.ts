@@ -33,7 +33,8 @@ export type CategorySlug =
 export type PricingKind = "symbol" | "address" | "none";
 
 export interface CategoryMeta {
-  slug: CategorySlug;
+  /** Built-in CategorySlug or a custom asset-type slug. */
+  slug: string;
   label: string;
   icon: LucideIcon;
   /** Default allocation color; overridable per-portfolio via category_colors. */
@@ -73,4 +74,41 @@ export function categoryColor(
   overrides?: Record<string, string> | null,
 ): string {
   return overrides?.[slug] ?? CATEGORY_MAP[slug as CategorySlug]?.color ?? "#94a3b8";
+}
+
+/** Default meta for a user-created custom asset type (manual value, generic look). */
+const CUSTOM_DEFAULT = { icon: Boxes, color: "#94a3b8", pricing: "none" as const };
+
+/**
+ * Built-in categories + any custom ones, ordered by `order` (a slug list). Slugs not present
+ * in `order` are appended in their natural order. This is the single source of truth for the
+ * category sections, the add/edit dropdowns, and the allocation donut.
+ */
+export function resolveCategories(
+  custom: { slug: string; label: string }[] = [],
+  order: string[] = [],
+): CategoryMeta[] {
+  const customMetas: CategoryMeta[] = custom.map((c) => ({
+    slug: c.slug,
+    label: c.label,
+    ...CUSTOM_DEFAULT,
+  }));
+  const all = [...CATEGORIES, ...customMetas];
+  if (order.length === 0) return all;
+  const rank = new Map(order.map((s, i) => [s, i]));
+  return all
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => {
+      const ra = rank.has(a.m.slug) ? rank.get(a.m.slug)! : Infinity;
+      const rb = rank.has(b.m.slug) ? rank.get(b.m.slug)! : Infinity;
+      return ra - rb || a.i - b.i; // stable for unlisted slugs
+    })
+    .map(({ m }) => m);
+}
+
+/** Lookup map (slug → meta) across built-in + custom categories. */
+export function mergedCategoryMap(
+  custom: { slug: string; label: string }[] = [],
+): Record<string, CategoryMeta> {
+  return Object.fromEntries(resolveCategories(custom).map((m) => [m.slug, m]));
 }

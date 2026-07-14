@@ -7,7 +7,8 @@ export interface Asset {
   id: string;
   user_id: string;
   portfolio_id: string | null;
-  category: CategorySlug;
+  /** Built-in CategorySlug or a user-created custom asset-type slug. */
+  category: string;
   name: string;
   /** Optional folder/account this asset is grouped under (e.g. "LPL Financial"). */
   group_name: string | null;
@@ -70,11 +71,20 @@ export interface ValuePoint {
   costBasis: number;
 }
 
+export interface CustomCategory {
+  slug: string;
+  label: string;
+}
+
 export interface Portfolio {
   id: string;
   user_id: string;
   name: string;
   category_colors: Record<string, string>;
+  /** User-created asset types (beyond the built-in 8). */
+  custom_categories: CustomCategory[];
+  /** Ordered slug list controlling asset-class section order. */
+  category_order: string[];
   created_at: string;
 }
 

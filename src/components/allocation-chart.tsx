@@ -5,11 +5,19 @@ import { Cell, Pie, PieChart, Tooltip } from "recharts";
 import { ChevronDown, ChevronUp, Pencil } from "lucide-react";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { ColorPicker } from "@/components/color-picker";
-import { CATEGORIES, categoryColor, categoryLabel, type CategorySlug } from "@/lib/categories";
+import { categoryColor, categoryLabel, resolveCategories } from "@/lib/categories";
 import { formatCurrency } from "@/lib/format";
 
 export function AllocationChart() {
-  const { assets, portfolio, totalBalance, renamePortfolio, setCategoryColor } = usePortfolio();
+  const {
+    assets,
+    portfolio,
+    totalBalance,
+    renamePortfolio,
+    setCategoryColor,
+    customCategories,
+    categoryOrder,
+  } = usePortfolio();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [open, setOpen] = useState(true);
@@ -41,17 +49,19 @@ export function AllocationChart() {
   }, []);
 
   const data = useMemo(() => {
-    const totals = new Map<CategorySlug, number>();
+    const totals = new Map<string, number>();
     for (const a of assets) {
       totals.set(a.category, (totals.get(a.category) ?? 0) + (Number(a.value) || 0));
     }
-    return CATEGORIES.filter((c) => (totals.get(c.slug) ?? 0) > 0).map((c) => ({
-      slug: c.slug,
-      label: c.label,
-      value: totals.get(c.slug)!,
-      color: categoryColor(c.slug, portfolio?.category_colors),
-    }));
-  }, [assets, portfolio]);
+    return resolveCategories(customCategories, categoryOrder)
+      .filter((c) => (totals.get(c.slug) ?? 0) > 0)
+      .map((c) => ({
+        slug: c.slug,
+        label: c.label,
+        value: totals.get(c.slug)!,
+        color: categoryColor(c.slug, portfolio?.category_colors),
+      }));
+  }, [assets, portfolio, customCategories, categoryOrder]);
 
   const name = portfolio?.name ?? "My Portfolio";
 

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
-import { CATEGORIES, isTradable, type CategorySlug } from "@/lib/categories";
+import { isTradable, resolveCategories } from "@/lib/categories";
 import type { Asset } from "@/lib/types";
 
 /** Rename an asset and/or move it to a different folder/account. */
@@ -25,10 +25,11 @@ export function EditAssetDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { assets, updateAsset } = usePortfolio();
+  const { assets, updateAsset, customCategories, categoryOrder } = usePortfolio();
+  const categories = resolveCategories(customCategories, categoryOrder);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
-  const [category, setCategory] = useState<CategorySlug>("stocks");
+  const [category, setCategory] = useState<string>("stocks");
   const [saving, setSaving] = useState(false);
 
   // Load the selected asset's values whenever the dialog opens for a new asset.
@@ -78,10 +79,10 @@ export function EditAssetDialog({
             <select
               id="edit-category"
               value={category}
-              onChange={(e) => setCategory(e.target.value as CategorySlug)}
+              onChange={(e) => setCategory(e.target.value)}
               className="h-9 w-full rounded-lg border border-input bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c.slug} value={c.slug}>
                   {c.label}
                 </option>

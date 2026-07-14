@@ -27,8 +27,14 @@ export function Dashboard() {
     refreshPrices,
   } = usePortfolio();
   const [addOpen, setAddOpen] = useState(false);
+  const [addCategory, setAddCategory] = useState<string | undefined>(undefined);
   const [profileOpen, setProfileOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+
+  const openAdd = (slug?: string) => {
+    setAddCategory(slug);
+    setAddOpen(true);
+  };
 
   const gain = totalReturn >= 0;
   const dollarReturn = totalBalance - totalCostBasis;
@@ -48,7 +54,7 @@ export function Dashboard() {
   return (
     <AppShell
       header={refreshButton}
-      onAdd={() => setAddOpen(true)}
+      onAdd={() => openAdd()}
       onProfile={() => setProfileOpen(true)}
       onImport={() => setImportOpen(true)}
     >
@@ -106,7 +112,7 @@ export function Dashboard() {
               Add stocks, crypto, real estate and more to see your net worth.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button onClick={() => setAddOpen(true)}>
+              <Button onClick={() => openAdd()}>
                 <Plus className="size-4" /> Add your first asset
               </Button>
               <Button variant="outline" onClick={() => setImportOpen(true)}>
@@ -116,8 +122,8 @@ export function Dashboard() {
           </Card>
         )}
 
-        {/* Detailed breakdown */}
-        {!loading && assets.length > 0 && <CategoryAccordions />}
+        {/* Detailed breakdown + custom asset types (also hosts "Add asset type") */}
+        {!loading && <CategoryAccordions onAddAsset={openAdd} />}
 
         {loading && (
           <div className="space-y-3">
@@ -128,7 +134,7 @@ export function Dashboard() {
         )}
       </section>
 
-      <AddAssetDialog open={addOpen} onOpenChange={setAddOpen} />
+      <AddAssetDialog open={addOpen} onOpenChange={setAddOpen} initialCategory={addCategory} />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </AppShell>

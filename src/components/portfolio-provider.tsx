@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Asset,
+  CustomCategory,
   ImportedFrom,
   NewAsset,
   NewTransaction,
@@ -21,7 +22,7 @@ import type {
   Transaction,
   ValuePoint,
 } from "@/lib/types";
-import { type CategorySlug } from "@/lib/categories";
+import { CATEGORIES } from "@/lib/categories";
 
 // ─── localStorage keys ────────────────────────────────────────────────────────
 const LS_ASSETS = "ft_v1_assets";
@@ -66,6 +67,8 @@ function readLocalPortfolio(): Portfolio {
     user_id: "local",
     name: "My Portfolio",
     category_colors: {},
+    custom_categories: [],
+    category_order: [],
     created_at: new Date().toISOString(),
   };
 }
@@ -127,7 +130,14 @@ interface PortfolioContextValue {
   historyLoading: boolean;
   loadHistory: () => Promise<void>;
   renamePortfolio: (name: string) => Promise<void>;
-  setCategoryColor: (category: CategorySlug, color: string) => Promise<void>;
+  setCategoryColor: (category: string, color: string) => Promise<void>;
+  /** User-created asset types + their persisted section order. */
+  customCategories: CustomCategory[];
+  categoryOrder: string[];
+  /** Create a new custom asset type from a label. */
+  addCategory: (label: string) => Promise<void>;
+  /** Persist a new order (slug list) for the asset-class sections. */
+  setCategoryOrder: (order: string[]) => Promise<void>;
   /** Creates a permanent account, carrying over any existing assets (local or anon). */
   upgradeAccount: (email: string, password: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
@@ -181,7 +191,16 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
           .eq("user_id", uid)
           .order("occurred_on", { ascending: true }),
       ]);
-      setPortfolio(pf as Portfolio | null);
+      // Coalesce the newer jsonb columns in case a row predates them.
+      setPortfolio(
+        pf
+          ? {
+              ...(pf as Portfolio),
+              custom_categories: (pf as Portfolio).custom_categories ?? [],
+              category_order: (pf as Portfolio).category_order ?? [],
+            }
+          : null,
+      );
       setAssets((rows as Asset[]) ?? []);
       setTransactions((txns as Transaction[]) ?? []);
     },
@@ -619,7 +638,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setCategoryColor = useCallback(
-    async (category: CategorySlug, color: string) => {
+    async (category: string, color: string) => {
       if (!portfolio) return;
       const prev = portfolio;
       const colors = { ...portfolio.category_colors, [category]: color };
@@ -634,6 +653,65 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       const { error } = await supabase
         .from("portfolios").update({ category_colors: colors }).eq("id", portfolio.id);
       if (error) { setPortfolio(prev); toast.error("Couldn't update color"); }
+    },
+    [supabase, portfolio, assets, storageMode],
+  );
+
+  /** Create a custom asset type (unique slug), appended to the portfolio. */
+  const addCategory = useCallback(
+    async (label: string) => {
+      if (!portfolio) return;
+      const name = label.trim();
+      if (!name) return;
+      const base =
+        name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "type";
+      const taken = new Set([
+        ...CATEGORIES.map((c) => c.slug),
+        ...portfolio.custom_categories.map((c) => c.slug),
+      ]);
+      let slug = base;
+      for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+
+      const custom_categories = [...portfolio.custom_categories, { slug, label: name }];
+      // Keep the new type at the end of an explicit order (if one exists).
+      const category_order =
+        portfolio.category_order.length > 0
+          ? [...portfolio.category_order, slug]
+          : portfolio.category_order;
+      const prev = portfolio;
+      const next = { ...portfolio, custom_categories, category_order };
+      setPortfolio(next);
+
+      if (storageMode === "local") {
+        writeLocal(assets, next);
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase
+        .from("portfolios")
+        .update({ custom_categories, category_order })
+        .eq("id", portfolio.id);
+      if (error) { setPortfolio(prev); toast.error("Couldn't add asset type"); }
+    },
+    [supabase, portfolio, assets, storageMode],
+  );
+
+  /** Persist a new order (slug list) for the asset-class sections. */
+  const setCategoryOrder = useCallback(
+    async (order: string[]) => {
+      if (!portfolio) return;
+      const prev = portfolio;
+      const next = { ...portfolio, category_order: order };
+      setPortfolio(next);
+
+      if (storageMode === "local") {
+        writeLocal(assets, next);
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase
+        .from("portfolios").update({ category_order: order }).eq("id", portfolio.id);
+      if (error) { setPortfolio(prev); toast.error("Couldn't reorder types"); }
     },
     [supabase, portfolio, assets, storageMode],
   );
@@ -779,6 +857,10 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     loadHistory,
     renamePortfolio,
     setCategoryColor,
+    customCategories: portfolio?.custom_categories ?? [],
+    categoryOrder: portfolio?.category_order ?? [],
+    addCategory,
+    setCategoryOrder,
     upgradeAccount,
     signIn,
     signOut,

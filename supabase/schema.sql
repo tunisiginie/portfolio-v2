@@ -50,12 +50,18 @@ create trigger on_auth_user_created
 -- PORTFOLIOS  (metadata container: name + per-category colors)
 -- =========================================================================
 create table if not exists public.portfolios (
-  id              uuid primary key default gen_random_uuid(),
-  user_id         uuid not null references auth.users (id) on delete cascade,
-  name            text not null default 'My Portfolio',
-  category_colors jsonb not null default '{}'::jsonb,
-  created_at      timestamptz not null default now()
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null references auth.users (id) on delete cascade,
+  name              text not null default 'My Portfolio',
+  category_colors   jsonb not null default '{}'::jsonb,
+  custom_categories jsonb not null default '[]'::jsonb, -- [{slug,label}] user-added asset types
+  category_order    jsonb not null default '[]'::jsonb, -- ordered slug list for section order
+  created_at        timestamptz not null default now()
 );
+
+-- Idempotent column adds for existing portfolios.
+alter table public.portfolios add column if not exists custom_categories jsonb not null default '[]'::jsonb;
+alter table public.portfolios add column if not exists category_order jsonb not null default '[]'::jsonb;
 
 create index if not exists portfolios_user_id_idx on public.portfolios (user_id);
 
