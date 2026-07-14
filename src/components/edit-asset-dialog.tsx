@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
+import { CATEGORIES, isTradable, type CategorySlug } from "@/lib/categories";
 import type { Asset } from "@/lib/types";
 
 /** Rename an asset and/or move it to a different folder/account. */
@@ -27,6 +28,7 @@ export function EditAssetDialog({
   const { assets, updateAsset } = usePortfolio();
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
+  const [category, setCategory] = useState<CategorySlug>("stocks");
   const [saving, setSaving] = useState(false);
 
   // Load the selected asset's values whenever the dialog opens for a new asset.
@@ -34,6 +36,7 @@ export function EditAssetDialog({
     if (asset) {
       setName(asset.name);
       setFolder(asset.group_name ?? "");
+      setCategory(asset.category);
     }
   }, [asset]);
 
@@ -49,10 +52,14 @@ export function EditAssetDialog({
     e.preventDefault();
     if (!asset || !name.trim()) return;
     setSaving(true);
-    await updateAsset(asset.id, {
+    const patch: Partial<Asset> = {
       name: name.trim(),
       group_name: folder.trim() || null,
-    });
+      category,
+    };
+    // Moving to a non-tradable class can't be live-priced — keep the data clean.
+    if (!isTradable(category)) patch.pricing_mode = "MANUAL";
+    await updateAsset(asset.id, patch);
     setSaving(false);
     onOpenChange(false);
   }
@@ -66,6 +73,22 @@ export function EditAssetDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-category">Asset class</Label>
+            <select
+              id="edit-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as CategorySlug)}
+              className="h-9 w-full rounded-lg border border-input bg-secondary px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="space-y-1.5">
             <Label htmlFor="edit-name">Name</Label>
             <Input

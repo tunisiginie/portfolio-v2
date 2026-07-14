@@ -40,7 +40,7 @@ export function PersistenceBanner({ onLogin }: Props) {
       }`}
     >
       <AlertTriangle
-        className={`mt-0.5 size-4 shrink-0 ${isLocal ? "text-warning" : "text-primary"}`}
+        className={`mt-0.5 size-4 shrink-0 ${isLocal ? "text-warning" : "text-primary-strong"}`}
       />
 
       <div className="flex-1">
@@ -57,7 +57,7 @@ export function PersistenceBanner({ onLogin }: Props) {
         )}
         <button
           onClick={() => { dismiss(); onLogin(); }}
-          className="font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+          className="font-semibold text-primary-strong underline underline-offset-2 hover:opacity-80"
         >
           Create a free account to save it permanently →
         </button>

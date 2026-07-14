@@ -119,7 +119,7 @@ export function TransactionsDialog({
                   onClick={() => setType(t)}
                   className={
                     type === t
-                      ? "rounded-md bg-primary/15 px-3 py-1 text-xs font-medium capitalize text-primary"
+                      ? "rounded-md bg-primary/15 px-3 py-1 text-xs font-medium capitalize text-primary-strong"
                       : "rounded-md px-3 py-1 text-xs font-medium capitalize text-muted-foreground hover:text-foreground"
                   }
                 >

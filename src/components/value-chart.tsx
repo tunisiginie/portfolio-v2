@@ -152,7 +152,7 @@ export function ValueChart() {
             onClick={() => setRange(r.key)}
             className={
               range === r.key
-                ? "rounded-md bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary"
+                ? "rounded-md bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary-strong"
                 : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             }
           >
