@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
@@ -16,9 +16,16 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FinTrackr — Personal Wealth Dashboard",
+  title: "Net Worth",
   description:
     "Track stocks, crypto, real estate and more in one sophisticated dashboard.",
+  // Standalone home-screen app. No `title` here on purpose — that would set
+  // apple-mobile-web-app-title and override the dynamic <title> (portfolio name).
+  appleWebApp: { capable: true, statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({

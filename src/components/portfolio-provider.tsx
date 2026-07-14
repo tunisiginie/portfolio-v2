@@ -303,6 +303,14 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   // that need a synchronous value also assign these directly.
   const assetsRef = useRef(assets);
   const txnsRef = useRef(transactions);
+
+  // Keep the document title in sync with the portfolio name so the browser tab
+  // — and the iOS "Add to Home Screen" suggested name — follow what the user
+  // named their portfolio (falls back to "Net Worth").
+  useEffect(() => {
+    document.title = portfolio?.name?.trim() || "Net Worth";
+  }, [portfolio?.name]);
+
   useEffect(() => {
     assetsRef.current = assets;
   }, [assets]);
