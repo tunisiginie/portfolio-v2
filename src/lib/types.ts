@@ -74,6 +74,8 @@ export interface ValuePoint {
 export interface CustomCategory {
   slug: string;
   label: string;
+  /** Optional emoji shown as the section icon. */
+  emoji?: string;
 }
 
 export interface Portfolio {

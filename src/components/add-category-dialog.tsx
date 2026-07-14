@@ -13,7 +13,14 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
 
-/** Create a new custom asset type (a category section) from a name. */
+// A small curated set to pick an icon from — no picker dependency needed.
+const EMOJI_CHOICES = [
+  "💰", "💵", "🏦", "📈", "🪙", "💎", "⌚", "🎨", "🖼️", "🏠",
+  "🚗", "🏍️", "⛵", "✈️", "🎸", "📚", "🍷", "🏆", "👟", "💍",
+  "🎮", "🌳", "🧸", "🛠️", "💼", "🐕", "🃏", "🔑",
+];
+
+/** Create a new custom asset type (a category section) from a name + optional emoji. */
 export function AddCategoryDialog({
   open,
   onOpenChange,
@@ -23,17 +30,21 @@ export function AddCategoryDialog({
 }) {
   const { addCategory } = usePortfolio();
   const [name, setName] = useState("");
+  const [emoji, setEmoji] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!open) setName("");
+    if (!open) {
+      setName("");
+      setEmoji("");
+    }
   }, [open]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     setSaving(true);
-    await addCategory(name);
+    await addCategory(name, emoji || undefined);
     setSaving(false);
     onOpenChange(false);
   }
@@ -59,6 +70,29 @@ export function AddCategoryDialog({
               autoFocus
             />
           </div>
+
+          <div className="space-y-1.5">
+            <Label>Icon (optional)</Label>
+            <div className="grid grid-cols-8 gap-1">
+              {EMOJI_CHOICES.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  onClick={() => setEmoji((cur) => (cur === e ? "" : e))}
+                  aria-label={`Choose ${e}`}
+                  aria-pressed={emoji === e}
+                  className={`grid aspect-square place-items-center rounded-md text-lg transition-colors ${
+                    emoji === e
+                      ? "bg-primary/15 ring-1 ring-primary"
+                      : "hover:bg-secondary"
+                  }`}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex justify-end pt-1">
             <Button type="submit" disabled={saving || !name.trim()}>
               Create

@@ -134,8 +134,10 @@ interface PortfolioContextValue {
   /** User-created asset types + their persisted section order. */
   customCategories: CustomCategory[];
   categoryOrder: string[];
-  /** Create a new custom asset type from a label. */
-  addCategory: (label: string) => Promise<void>;
+  /** Create a new custom asset type from a label (with an optional emoji icon). */
+  addCategory: (label: string, emoji?: string) => Promise<void>;
+  /** Delete a custom asset type and every asset inside it. */
+  removeCategory: (slug: string) => Promise<void>;
   /** Persist a new order (slug list) for the asset-class sections. */
   setCategoryOrder: (order: string[]) => Promise<void>;
   /** Creates a permanent account, carrying over any existing assets (local or anon). */
@@ -659,7 +661,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
 
   /** Create a custom asset type (unique slug), appended to the portfolio. */
   const addCategory = useCallback(
-    async (label: string) => {
+    async (label: string, emoji?: string) => {
       if (!portfolio) return;
       const name = label.trim();
       if (!name) return;
@@ -672,7 +674,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       let slug = base;
       for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
 
-      const custom_categories = [...portfolio.custom_categories, { slug, label: name }];
+      const entry = emoji ? { slug, label: name, emoji } : { slug, label: name };
+      const custom_categories = [...portfolio.custom_categories, entry];
       // Keep the new type at the end of an explicit order (if one exists).
       const category_order =
         portfolio.category_order.length > 0
@@ -714,6 +717,57 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       if (error) { setPortfolio(prev); toast.error("Couldn't reorder types"); }
     },
     [supabase, portfolio, assets, storageMode],
+  );
+
+  /** Delete a custom asset type AND every asset inside it (transactions cascade). */
+  const removeCategory = useCallback(
+    async (slug: string) => {
+      if (!portfolio) return;
+      const custom_categories = portfolio.custom_categories.filter((c) => c.slug !== slug);
+      const category_order = portfolio.category_order.filter((s) => s !== slug);
+
+      const prevPortfolio = portfolio;
+      const prevAssets = assetsRef.current;
+      const prevTxns = txnsRef.current;
+
+      const removedIds = new Set(
+        prevAssets.filter((a) => a.category === slug).map((a) => a.id),
+      );
+      const nextAssets = prevAssets.filter((a) => !removedIds.has(a.id));
+      const nextTxns = prevTxns.filter((t) => !removedIds.has(t.asset_id));
+      const nextPortfolio = { ...portfolio, custom_categories, category_order };
+
+      setAssets(nextAssets);
+      assetsRef.current = nextAssets;
+      setTransactions(nextTxns);
+      txnsRef.current = nextTxns;
+      setPortfolio(nextPortfolio);
+
+      if (storageMode === "local") {
+        writeLocalTransactions(nextTxns);
+        writeLocal(nextAssets, nextPortfolio);
+        return;
+      }
+      if (!supabase) return;
+      if (removedIds.size > 0) {
+        const { error: aerr } = await supabase.from("assets").delete().eq("category", slug);
+        if (aerr) {
+          setAssets(prevAssets);
+          assetsRef.current = prevAssets;
+          setTransactions(prevTxns);
+          txnsRef.current = prevTxns;
+          setPortfolio(prevPortfolio);
+          toast.error("Couldn't delete asset type");
+          return;
+        }
+      }
+      const { error } = await supabase
+        .from("portfolios")
+        .update({ custom_categories, category_order })
+        .eq("id", portfolio.id);
+      if (error) { setPortfolio(prevPortfolio); toast.error("Couldn't delete asset type"); }
+    },
+    [supabase, portfolio, storageMode],
   );
 
   const refreshPrices = useCallback(
@@ -860,6 +914,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     customCategories: portfolio?.custom_categories ?? [],
     categoryOrder: portfolio?.category_order ?? [],
     addCategory,
+    removeCategory,
     setCategoryOrder,
     upgradeAccount,
     signIn,

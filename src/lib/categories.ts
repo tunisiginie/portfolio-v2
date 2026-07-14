@@ -37,6 +37,8 @@ export interface CategoryMeta {
   slug: string;
   label: string;
   icon: LucideIcon;
+  /** Optional emoji shown instead of the icon (custom types). */
+  emoji?: string;
   /** Default allocation color; overridable per-portfolio via category_colors. */
   color: string;
   /** How the asset is priced. */
@@ -85,12 +87,13 @@ const CUSTOM_DEFAULT = { icon: Boxes, color: "#94a3b8", pricing: "none" as const
  * category sections, the add/edit dropdowns, and the allocation donut.
  */
 export function resolveCategories(
-  custom: { slug: string; label: string }[] = [],
+  custom: { slug: string; label: string; emoji?: string }[] = [],
   order: string[] = [],
 ): CategoryMeta[] {
   const customMetas: CategoryMeta[] = custom.map((c) => ({
     slug: c.slug,
     label: c.label,
+    emoji: c.emoji,
     ...CUSTOM_DEFAULT,
   }));
   const all = [...CATEGORIES, ...customMetas];

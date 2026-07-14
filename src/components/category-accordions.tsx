@@ -23,6 +23,15 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { TransactionsDialog } from "@/components/transactions-dialog";
 import { EditAssetDialog } from "@/components/edit-asset-dialog";
@@ -40,7 +49,7 @@ interface RowHandlers {
 /** A single asset line — used both directly and inside folders. */
 function AssetRow({ asset, onTxn, onEdit, onRemove }: { asset: Asset } & RowHandlers) {
   return (
-    <li className="flex items-center justify-between rounded-lg px-2 py-2 hover:bg-secondary/60">
+    <li className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-secondary/60">
       <div className="min-w-0">
         <p className="truncate text-sm">{asset.name}</p>
         {asset.ticker && (
@@ -50,7 +59,7 @@ function AssetRow({ asset, onTxn, onEdit, onRemove }: { asset: Asset } & RowHand
           </p>
         )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <span className="nums text-sm">{formatCurrency(asset.value)}</span>
         <button
           onClick={() => onEdit(asset)}
@@ -97,14 +106,14 @@ function FolderGroup({
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center justify-between rounded-lg px-2 py-2 hover:bg-secondary/60"
+        className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-secondary/60"
       >
         <span className="flex min-w-0 items-center gap-2">
           <Folder className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate text-sm font-medium">{name}</span>
           <span className="text-xs text-muted-foreground">({items.length})</span>
         </span>
-        <span className="flex items-center gap-2">
+        <span className="flex shrink-0 items-center gap-2">
           <span className="nums text-sm">{formatCurrency(subtotal)}</span>
           <ChevronDown
             className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
@@ -144,6 +153,7 @@ function CategorySection({
   openFolders,
   toggleFolder,
   onAddAsset,
+  onDeleteType,
   rowHandlers,
 }: {
   group: Group;
@@ -152,6 +162,7 @@ function CategorySection({
   openFolders: Set<string>;
   toggleFolder: (key: string) => void;
   onAddAsset?: (slug?: string) => void;
+  onDeleteType: (group: Group) => void;
   rowHandlers: RowHandlers;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -175,7 +186,7 @@ function CategorySection({
       className="glass touch-none overflow-hidden rounded-2xl"
     >
       <AccordionItem value={group.slug} className="border-0">
-        <div className="flex items-center pr-4 pl-1">
+        <div className="flex items-center pr-2 pl-1">
           <button
             {...listeners}
             aria-label={`Drag to reorder ${group.label}`}
@@ -189,10 +200,14 @@ function CategorySection({
                 className="grid size-9 shrink-0 place-items-center rounded-xl"
                 style={{ backgroundColor: `${color}22`, color }}
               >
-                <Icon className="size-4" />
+                {group.emoji ? (
+                  <span className="text-lg leading-none">{group.emoji}</span>
+                ) : (
+                  <Icon className="size-4" />
+                )}
               </span>
               <div className="flex-1 text-left">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <span className="font-medium">{group.label}</span>
                   <span className="nums text-sm font-medium">{formatCurrency(group.total)}</span>
                 </div>
@@ -205,6 +220,15 @@ function CategorySection({
               </div>
             </div>
           </AccordionTrigger>
+          {group.isCustom && (
+            <button
+              onClick={() => onDeleteType(group)}
+              aria-label={`Delete ${group.label} type`}
+              className="shrink-0 px-1.5 py-3 text-muted-foreground/50 transition-colors hover:text-destructive"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          )}
         </div>
         <AccordionContent className="px-4 pb-3">
           {empty ? (
@@ -256,11 +280,19 @@ export function CategoryAccordions({
     customCategories,
     categoryOrder,
     setCategoryOrder,
+    removeCategory,
   } = usePortfolio();
   const [txnAssetId, setTxnAssetId] = useState<string | null>(null);
   const [editAsset, setEditAsset] = useState<Asset | null>(null);
   const [openFolders, setOpenFolders] = useState<Set<string>>(new Set());
   const [addTypeOpen, setAddTypeOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Group | null>(null);
+
+  // Deleting an empty custom type is harmless; confirm only when it has assets.
+  const onDeleteType = (group: Group) => {
+    if (group.items.length > 0) setPendingDelete(group);
+    else removeCategory(group.slug);
+  };
 
   const customSlugs = useMemo(
     () => new Set(customCategories.map((c) => c.slug)),
@@ -334,6 +366,7 @@ export function CategoryAccordions({
                     openFolders={openFolders}
                     toggleFolder={toggleFolder}
                     onAddAsset={onAddAsset}
+                    onDeleteType={onDeleteType}
                     rowHandlers={rowHandlers}
                   />
                 );
@@ -363,6 +396,33 @@ export function CategoryAccordions({
         onOpenChange={(o) => !o && setEditAsset(null)}
       />
       <AddCategoryDialog open={addTypeOpen} onOpenChange={setAddTypeOpen} />
+
+      <Dialog open={pendingDelete !== null} onOpenChange={(o) => !o && setPendingDelete(null)}>
+        <DialogContent className="glass max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete “{pendingDelete?.label}”?</DialogTitle>
+            <DialogDescription>
+              This permanently deletes this asset type and its{" "}
+              {pendingDelete?.items.length}{" "}
+              {pendingDelete?.items.length === 1 ? "asset" : "assets"}. This can&rsquo;t be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (pendingDelete) removeCategory(pendingDelete.slug);
+                setPendingDelete(null);
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
