@@ -57,9 +57,9 @@
   --card-foreground: #16181c;
   --popover: #ffffff;
   --popover-foreground: #16181c;
-  --primary: #7fc5ec; /* soft baby blue (brand accent, fills) */
+  --primary: #2a41ba; /* royal blue (brand accent, fills) */
   --primary-foreground: #ffffff;
-  --primary-strong: #15669f; /* readable blue for accent TEXT/links on light surfaces */
+  --primary-strong: #2a41ba; /* royal reads well as accent TEXT/links on light surfaces */
   --secondary: #f3f4f6;
   --secondary-foreground: #16181c;
   --muted: #f3f4f6;
@@ -71,7 +71,7 @@
   --warning: #f5a623;
   --border: rgba(0, 0, 0, 0.08);
   --input: rgba(0, 0, 0, 0.14);
-  --ring: #7fc5ec;
+  --ring: #2a41ba;
 
   /* Allocation donut + accents — calm, professional sequence */
   --chart-1: #00c805; /* green  */
@@ -95,9 +95,9 @@
   --card-foreground: #f7f8f8;
   --popover: #161618;
   --popover-foreground: #f7f8f8;
-  --primary: #7fc5ec; /* soft baby blue (brand accent, fills) */
+  --primary: #2a41ba; /* royal blue (brand accent, fills) */
   --primary-foreground: #ffffff;
-  --primary-strong: #9bd3f2; /* baby blue reads fine on the dark surface */
+  --primary-strong: #8ea6ff; /* lighter royal — deep royal is too dark for text on near-black */
   --secondary: #1d1d20;
   --secondary-foreground: #f7f8f8;
   --muted: #1a1a1c;
@@ -109,7 +109,7 @@
   --warning: #f5a623;
   --border: rgba(255, 255, 255, 0.1);
   --input: rgba(255, 255, 255, 0.16);
-  --ring: #7fc5ec;
+  --ring: #2a41ba;
 
   --chart-1: #00c805;
   --chart-2: #1cc9b0;

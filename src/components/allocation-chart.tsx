@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Cell, Pie, PieChart } from "recharts";
+import { Cell, Pie, PieChart, Tooltip } from "recharts";
 import { ChevronDown, ChevronUp, Pencil } from "lucide-react";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { ColorPicker } from "@/components/color-picker";
@@ -103,6 +103,46 @@ export function AllocationChart() {
               <Cell key={d.slug} fill={d.color} />
             ))}
           </Pie>
+          <Tooltip
+            trigger="click"
+            wrapperStyle={{ outline: "none" }}
+            content={(props) => {
+              const p = props as unknown as {
+                active?: boolean;
+                payload?: { payload: (typeof data)[number] }[];
+              };
+              if (!p.active || !p.payload?.length) return null;
+              const d = p.payload[0].payload;
+              const pct = totalBalance > 0 ? (d.value / totalBalance) * 100 : 0;
+              return (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "6px 10px",
+                    borderRadius: 8,
+                    fontSize: 12,
+                    background: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    color: "var(--popover-foreground)",
+                    boxShadow: "var(--card-shadow)",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 9999,
+                      background: d.color,
+                      display: "inline-block",
+                    }}
+                  />
+                  {d.label} · {pct.toFixed(1)}%
+                </div>
+              );
+            }}
+          />
         </PieChart>
 
         {/* Editable center label */}
@@ -125,10 +165,10 @@ export function AllocationChart() {
                 setDraftName(name);
                 setEditing(true);
               }}
-              className="pointer-events-auto group flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+              className="pointer-events-auto group relative flex items-center justify-center text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
               {name}
-              <Pencil className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />
+              <Pencil className="absolute left-full ml-1 size-3 opacity-0 transition-opacity group-hover:opacity-100" />
             </button>
           )}
           <span className="nums mt-1 text-2xl font-bold">
