@@ -1,15 +1,60 @@
 "use client";
 
-import { LayoutDashboard, Moon, Plus, Sparkles, Sun, User } from "lucide-react";
+import { useState } from "react";
+import Image from "next/image";
+import { LayoutDashboard, Moon, Plus, Share2, Sparkles, Sun, User } from "lucide-react";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
+import { usePortfolio } from "@/components/portfolio-provider";
 
+/** Tree-of-Life logo plus the user-editable portfolio name (the app's title). */
 function Logo() {
+  const { portfolio, renamePortfolio } = usePortfolio();
+  const name = portfolio?.name ?? "My Portfolio";
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  function commit() {
+    const next = draft.trim();
+    if (next && next !== name) renamePortfolio(next);
+    setEditing(false);
+  }
+
   return (
-    <div className="flex items-center gap-2">
-      <div className="grid size-8 place-items-center rounded-xl bg-primary font-bold text-primary-foreground">
-        F
-      </div>
-      <span className="text-lg font-bold tracking-tight">FinTrackr</span>
+    <div className="flex min-w-0 items-center gap-2">
+      <Image
+        src="/logo-tree.png"
+        alt=""
+        width={32}
+        height={32}
+        priority
+        className="size-8 shrink-0 object-contain"
+      />
+      {editing ? (
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+            if (e.key === "Escape") setEditing(false);
+          }}
+          className="w-40 rounded-md bg-secondary px-2 py-0.5 text-lg font-bold tracking-tight outline-none ring-1 ring-ring"
+          aria-label="Rename portfolio"
+        />
+      ) : (
+        <button
+          onClick={() => {
+            setDraft(name);
+            setEditing(true);
+          }}
+          title="Click to rename"
+          className="truncate text-lg font-bold tracking-tight transition-colors hover:text-muted-foreground"
+        >
+          {name}
+        </button>
+      )}
     </div>
   );
 }
@@ -53,6 +98,40 @@ function ThemeToggle() {
   );
 }
 
+/** Share the app link via the native share sheet, falling back to copy-to-clipboard. */
+function ShareButton() {
+  async function share() {
+    const url = window.location.origin;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "FinTrackr",
+          text: "Track your net worth with FinTrackr",
+          url,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied");
+    } catch (err) {
+      // Ignore the user dismissing the share sheet; otherwise fall back to copy.
+      if ((err as Error)?.name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link copied");
+      } catch {
+        /* clipboard unavailable — nothing more we can do */
+      }
+    }
+  }
+
+  return (
+    <IconButton label="Share app" onClick={share}>
+      <Share2 className="size-4" />
+    </IconButton>
+  );
+}
+
 export interface ShellActions {
   onAdd?: () => void;
   onImport?: () => void;
@@ -79,11 +158,12 @@ export function AppShell({
 
   return (
     <div className="relative mx-auto flex min-h-dvh w-full max-w-[480px] flex-col px-4 pb-28 lg:max-w-3xl lg:pb-8">
-      <header className="sticky top-0 z-30 -mx-4 mb-4 flex items-center justify-between border-b border-border bg-background px-4 py-3">
+      <header className="sticky top-0 z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-b border-border bg-background px-4 py-3">
         <Logo />
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {header}
           <ThemeToggle />
+          <ShareButton />
           <IconButton label="Profile" onClick={onProfile}>
             <User className="size-4" />
           </IconButton>
