@@ -62,6 +62,9 @@ create table if not exists public.portfolios (
 -- Idempotent column adds for existing portfolios.
 alter table public.portfolios add column if not exists custom_categories jsonb not null default '[]'::jsonb;
 alter table public.portfolios add column if not exists category_order jsonb not null default '[]'::jsonb;
+-- Monthly income/expense tracker: {monthly_income, monthly_expenses, pay_frequency,
+-- account_id, expenses_applied_through, paychecks[]}
+alter table public.portfolios add column if not exists cashflow jsonb not null default '{}'::jsonb;
 
 create index if not exists portfolios_user_id_idx on public.portfolios (user_id);
 
@@ -137,7 +140,7 @@ create table if not exists public.transactions (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid not null references auth.users (id) on delete cascade,
   asset_id       uuid not null references public.assets (id) on delete cascade,
-  type           text not null default 'buy',     -- buy | sell | deposit | withdraw
+  type           text not null default 'buy',     -- buy | sell | deposit | withdraw | valuation (balance snapshot)
   occurred_on    date not null,                   -- when the money moved
   amount         numeric not null default 0,      -- USD cash in (buy/deposit) or out (sell/withdraw)
   shares         numeric,                         -- units acquired/sold (null for manual assets)

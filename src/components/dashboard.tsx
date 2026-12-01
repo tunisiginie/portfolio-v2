@@ -5,6 +5,7 @@ import { ArrowDownRight, ArrowUpRight, Plus, RefreshCw, Sparkles } from "lucide-
 import { AppShell } from "@/components/app-shell";
 import { AllocationChart } from "@/components/allocation-chart";
 import { ValueChart } from "@/components/value-chart";
+import { CashflowCard } from "@/components/cashflow-card";
 import { CategoryAccordions } from "@/components/category-accordions";
 import { AddAssetDialog } from "@/components/add-asset-dialog";
 import { ImportDialog } from "@/components/import-dialog";
@@ -21,8 +22,7 @@ export function Dashboard() {
     loading,
     assets,
     totalBalance,
-    totalReturn,
-    totalCostBasis,
+    valueSeries,
     refreshing,
     refreshPrices,
   } = usePortfolio();
@@ -36,8 +36,12 @@ export function Dashboard() {
     setAddOpen(true);
   };
 
-  const gain = totalReturn >= 0;
-  const dollarReturn = totalBalance - totalCostBasis;
+  // All-time change in NET WORTH since tracking began (newly added accounts
+  // count as already-owned, so they don't show up as fake gains).
+  const startValue = valueSeries[0]?.value ?? 0;
+  const dollarReturn = totalBalance - startValue;
+  const totalReturn = startValue > 0 ? (dollarReturn / startValue) * 100 : 0;
+  const gain = dollarReturn >= 0;
   const hasLive = assets.some((a) => a.pricing_mode === "LIVE");
 
   const refreshButton = hasLive ? (
@@ -72,7 +76,7 @@ export function Dashboard() {
               {formatCurrency(totalBalance)}
             </p>
           )}
-          {totalCostBasis > 0 && !loading && (
+          {valueSeries.length > 1 && !loading && (
             <div
               className={`mt-3 flex items-center gap-1.5 text-base font-medium ${
                 gain ? "text-success" : "text-destructive"
@@ -83,7 +87,10 @@ export function Dashboard() {
               ) : (
                 <ArrowDownRight className="size-5" />
               )}
-              <span className="nums">{formatCurrency(dollarReturn)}</span>
+              <span className="nums">
+                {gain ? "+" : "−"}
+                {formatCurrency(Math.abs(dollarReturn))}
+              </span>
               <span className="nums opacity-70">({formatPercent(totalReturn)})</span>
               <span className="text-sm font-normal text-muted-foreground">All time</span>
             </div>
@@ -94,6 +101,13 @@ export function Dashboard() {
         {!loading && assets.length > 0 && (
           <Card className="glass border-0 p-6">
             <ValueChart />
+          </Card>
+        )}
+
+        {/* Monthly income + expenses */}
+        {!loading && assets.length > 0 && (
+          <Card className="glass border-0 p-6">
+            <CashflowCard />
           </Card>
         )}
 

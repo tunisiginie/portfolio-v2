@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, Sparkles, Trash2, Upload } from "lucide-react";
+import { Loader2, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
 import { CATEGORIES, isTradable, type CategorySlug } from "@/lib/categories";
+import { formatCurrency } from "@/lib/format";
+import type { Asset } from "@/lib/types";
 
 interface Candidate {
   category: CategorySlug;
@@ -23,7 +26,25 @@ interface Candidate {
   value: number;
   cost_basis_total: number | null;
   purchase_date: string | null;
+  /** Existing asset this row updates (null → added as a new asset). */
+  match_id: string | null;
   include: boolean;
+}
+
+const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Fallback when Claude didn't link a row: same ticker or same name, same (or unknown) account. */
+function heuristicMatch(c: Omit<Candidate, "include">, assets: Asset[], taken: Set<string>): string | null {
+  const g = norm(c.group_name);
+  const sameGroup = (a: Asset) => !g || !norm(a.group_name) || norm(a.group_name) === g;
+  const pool = assets.filter((a) => !taken.has(a.id) && sameGroup(a));
+  const t = norm(c.ticker);
+  const byTicker = t ? pool.filter((a) => norm(a.ticker) === t) : [];
+  if (byTicker.length === 1) return byTicker[0].id;
+  const n = norm(c.name);
+  const byName = n ? pool.filter((a) => norm(a.name) === n) : [];
+  if (byName.length === 1) return byName[0].id;
+  return null;
 }
 
 type Phase = "idle" | "analyzing" | "review" | "importing";
@@ -51,7 +72,8 @@ export function ImportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { addAsset, assets } = usePortfolio();
+  const { addAsset, updateAsset, assets } = usePortfolio();
+  const byId = new Map(assets.map((a) => [a.id, a]));
   const fileRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [rows, setRows] = useState<Candidate[]>([]);
@@ -82,7 +104,17 @@ export function ImportDialog({
       const res = await fetch("/api/import/screenshot", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ image }),
+        body: JSON.stringify({
+          image,
+          existing: assets.map((a) => ({
+            id: a.id,
+            name: a.name,
+            group_name: a.group_name,
+            category: a.category,
+            ticker: a.ticker,
+            value: a.value,
+          })),
+        }),
       });
       const data = await res.json();
       if (!res.ok) return { assets: [], error: (data?.error as string) ?? "error" };
@@ -112,7 +144,25 @@ export function ImportDialog({
         setPhase("idle");
         return;
       }
-      setRows(found.map((a) => ({ ...a, include: true })));
+      // Link each row to an existing asset (Claude's pick, else name/ticker match)
+      // so re-uploading the same account updates it instead of duplicating it.
+      // If several rows hit the same asset (overlapping screenshots), keep the last.
+      const taken = new Set<string>();
+      const linked = found.map((a) => {
+        const id = a.match_id && byId.has(a.match_id) ? a.match_id : null;
+        if (id) taken.add(id);
+        return { ...a, match_id: id };
+      });
+      for (const r of linked) {
+        if (!r.match_id) {
+          r.match_id = heuristicMatch(r, assets, taken);
+          if (r.match_id) taken.add(r.match_id);
+        }
+      }
+      const lastFor = new Map<string, number>();
+      linked.forEach((r, i) => r.match_id && lastFor.set(r.match_id, i));
+      const deduped = linked.filter((r, i) => !r.match_id || lastFor.get(r.match_id) === i);
+      setRows(deduped.map((a) => ({ ...a, include: true })));
       setPhase("review");
     } catch {
       setError(ERROR_TEXT.error);
@@ -130,8 +180,21 @@ export function ImportDialog({
     const selected = rows.filter((r) => r.include && r.name.trim() && r.value > 0);
     if (selected.length === 0) return;
     setPhase("importing");
+    let updated = 0;
     for (const r of selected) {
       const tradable = isTradable(r.category) && !!r.ticker?.trim();
+      const existing = r.match_id ? byId.get(r.match_id) : undefined;
+      if (existing) {
+        const patch: Partial<Asset> = {
+          name: r.name.trim(),
+          value: r.value,
+        };
+        if (r.group_name?.trim()) patch.group_name = r.group_name.trim();
+        if (existing.pricing_mode === "LIVE" && r.shares) patch.shares = r.shares;
+        await updateAsset(existing.id, patch);
+        updated++;
+        continue;
+      }
       await addAsset(
         {
           category: r.category,
@@ -150,11 +213,20 @@ export function ImportDialog({
         },
       );
     }
+    if (updated > 0) toast.success(`Updated ${updated} existing ${updated === 1 ? "account" : "accounts"}`);
     reset();
     onOpenChange(false);
   }
 
   const selectedCount = rows.filter((r) => r.include).length;
+  const updateCount = rows.filter((r) => r.include && r.match_id).length;
+  const newCount = selectedCount - updateCount;
+  const buttonLabel =
+    updateCount && newCount
+      ? `Update ${updateCount} · Add ${newCount}`
+      : updateCount
+        ? `Update ${updateCount} ${updateCount === 1 ? "account" : "accounts"}`
+        : `Import ${selectedCount} ${selectedCount === 1 ? "asset" : "assets"}`;
 
   return (
     <Dialog
@@ -225,6 +297,26 @@ export function ImportDialog({
                       <Trash2 className="size-4" />
                     </button>
                   </div>
+                  {r.match_id && byId.get(r.match_id) && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-primary/10 px-2 py-1.5 text-xs">
+                      <span className="flex min-w-0 items-center gap-1.5 text-primary-strong">
+                        <RefreshCw className="size-3 shrink-0" />
+                        <span className="truncate">
+                          Updates {byId.get(r.match_id)!.name}:{" "}
+                          <span className="nums">
+                            {formatCurrency(Number(byId.get(r.match_id)!.value) || 0)} →{" "}
+                            {formatCurrency(r.value || 0)}
+                          </span>
+                        </span>
+                      </span>
+                      <button
+                        onClick={() => patch(i, { match_id: null })}
+                        className="shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        Add as new
+                      </button>
+                    </div>
+                  )}
                   <div className="mt-2 grid grid-cols-6 gap-2">
                     <select
                       value={r.category}
@@ -297,7 +389,7 @@ export function ImportDialog({
                 ) : (
                   <Sparkles className="size-4" />
                 )}
-                Import {selectedCount} {selectedCount === 1 ? "asset" : "assets"}
+                {buttonLabel}
               </Button>
             </div>
           </div>

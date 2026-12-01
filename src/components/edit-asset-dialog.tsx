@@ -15,7 +15,7 @@ import { usePortfolio } from "@/components/portfolio-provider";
 import { isTradable, resolveCategories } from "@/lib/categories";
 import type { Asset } from "@/lib/types";
 
-/** Rename an asset and/or move it to a different folder/account. */
+/** Rename an asset, change its $ value, and/or move it to a different folder/account. */
 export function EditAssetDialog({
   asset,
   open,
@@ -30,6 +30,7 @@ export function EditAssetDialog({
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [category, setCategory] = useState<string>("stocks");
+  const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Load the selected asset's values whenever the dialog opens for a new asset.
@@ -38,6 +39,7 @@ export function EditAssetDialog({
       setName(asset.name);
       setFolder(asset.group_name ?? "");
       setCategory(asset.category);
+      setValue(String(Math.round((Number(asset.value) || 0) * 100) / 100));
     }
   }, [asset]);
 
@@ -60,6 +62,18 @@ export function EditAssetDialog({
     };
     // Moving to a non-tradable class can't be live-priced — keep the data clean.
     if (!isTradable(category)) patch.pricing_mode = "MANUAL";
+
+    // New $ value. For live-priced holdings, rescale the unit count so the next
+    // price refresh keeps the value the user entered (value = units × price).
+    const newValue = parseFloat(value.replace(/[$,\s]/g, ""));
+    const oldValue = Number(asset.value) || 0;
+    if (Number.isFinite(newValue) && newValue >= 0 && Math.abs(newValue - oldValue) > 0.005) {
+      patch.value = newValue;
+      const shares = Number(asset.shares) || 0;
+      if (asset.pricing_mode === "LIVE" && shares > 0 && oldValue > 0) {
+        patch.shares = newValue / (oldValue / shares);
+      }
+    }
     await updateAsset(asset.id, patch);
     setSaving(false);
     onOpenChange(false);
@@ -70,7 +84,7 @@ export function EditAssetDialog({
       <DialogContent className="glass max-w-sm">
         <DialogHeader>
           <DialogTitle>Edit asset</DialogTitle>
-          <DialogDescription>Rename this asset or move it to a folder.</DialogDescription>
+          <DialogDescription>Rename it, update its value, or move it to a folder.</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -97,8 +111,24 @@ export function EditAssetDialog({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Apple"
-              autoFocus
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="edit-value">Value ($)</Label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+                $
+              </span>
+              <Input
+                id="edit-value"
+                inputMode="decimal"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder="0.00"
+                className="nums pl-6"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">

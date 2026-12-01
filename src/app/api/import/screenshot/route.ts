@@ -37,6 +37,7 @@ const SCHEMA = {
           value: { type: "number" }, // current market value (USD)
           cost_basis_total: nullableNumber, // amount invested, if shown
           purchase_date: nullableString, // YYYY-MM-DD, if shown
+          match_id: nullableString, // id of the user's existing asset this is, if any
         },
         required: [
           "category",
@@ -47,6 +48,7 @@ const SCHEMA = {
           "value",
           "cost_basis_total",
           "purchase_date",
+          "match_id",
         ],
       },
     },
@@ -62,7 +64,8 @@ Rules:
 - ticker: the trading symbol for stocks/crypto (uppercase), otherwise null.
 - value: the current market value in USD as a number (no symbols/commas).
 - shares, cost_basis_total, purchase_date: include only if visible, else null.
-- Do not invent holdings or numbers you cannot see. If the image has no holdings, return an empty assets array.`;
+- Do not invent holdings or numbers you cannot see. If the image has no holdings, return an empty assets array.
+- match_id: the user's existing assets are listed (JSON) in the message. If a holding is the SAME account/holding as one of them — same institution and the same account or position, even if the name differs slightly (masked account numbers, "Checking ...1234" vs "Everyday Checking", ticker vs company name) — set match_id to that asset's id so its balance gets updated instead of duplicated. Use each existing id at most once. Otherwise null. Never guess a match across different institutions or different tickers.`;
 
 interface Candidate {
   category: string;
@@ -73,6 +76,16 @@ interface Candidate {
   value: number;
   cost_basis_total: number | null;
   purchase_date: string | null;
+  match_id: string | null;
+}
+
+interface ExistingAsset {
+  id: string;
+  name: string;
+  group_name: string | null;
+  category: string;
+  ticker: string | null;
+  value: number;
 }
 
 // A screenshot summary often shows a dollar value but no share/coin count. A
@@ -107,7 +120,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
 
-  let body: { image?: string };
+  let body: { image?: string; existing?: ExistingAsset[] };
   try {
     body = await request.json();
   } catch {
@@ -118,6 +131,18 @@ export async function POST(request: Request) {
   if (!parsed) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
+
+  const existing = (Array.isArray(body.existing) ? body.existing : [])
+    .slice(0, 300)
+    .map((a) => ({
+      id: String(a.id),
+      name: String(a.name ?? "").slice(0, 120),
+      account: a.group_name ? String(a.group_name).slice(0, 120) : null,
+      category: String(a.category ?? ""),
+      ticker: a.ticker ? String(a.ticker).slice(0, 20) : null,
+      value: Number(a.value) || 0,
+    }));
+  const validIds = new Set(existing.map((a) => a.id));
 
   const client = new Anthropic();
   try {
@@ -143,7 +168,9 @@ export async function POST(request: Request) {
             },
             {
               type: "text",
-              text: "Extract every holding visible in this screenshot.",
+              text:
+                "Extract every holding visible in this screenshot.\n\nUser's existing assets:\n" +
+                JSON.stringify(existing),
             },
           ],
         },
@@ -157,6 +184,9 @@ export async function POST(request: Request) {
     }
     const data = JSON.parse(text.text) as { assets?: Candidate[] };
     const assets = data.assets ?? [];
+    for (const a of assets) {
+      if (a.match_id && !validIds.has(a.match_id)) a.match_id = null;
+    }
     await deriveMissingShares(assets);
     return NextResponse.json({ assets });
   } catch (err) {

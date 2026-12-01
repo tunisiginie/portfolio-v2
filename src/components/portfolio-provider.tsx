@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Asset,
+  Cashflow,
   CustomCategory,
   ImportedFrom,
   NewAsset,
@@ -56,6 +57,45 @@ const txnSign = (t: Transaction["type"]) =>
   t === "sell" || t === "withdraw" ? -1 : 1;
 const isoDay = (d: string | number | Date) =>
   new Date(d).toISOString().slice(0, 10);
+/** The user's local calendar day (YYYY-MM-DD) — used for paydays + daily expenses. */
+export const localDay = (d: string | number | Date = new Date()) =>
+  new Date(d).toLocaleDateString("en-CA");
+const addDays = (day: string, n: number) => {
+  const dt = new Date(`${day}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dt.toISOString().slice(0, 10);
+};
+const daysBetween = (from: string, to: string) =>
+  Math.round(
+    (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000,
+  );
+/** Money-moving events (count toward cost basis); excludes balance snapshots. */
+const isFlow = (t: Transaction) => t.type !== "valuation";
+const isLivePriced = (a: Asset) =>
+  a.pricing_mode === "LIVE" && isTradableCategory(a.category) && !!a.ticker?.trim();
+
+/** An asset's balance at the end of the day before `day`, from its event log. */
+function balanceBefore(txns: Transaction[], assetId: string, day: string): number | null {
+  const lots = txns
+    .filter((t) => t.asset_id === assetId && t.occurred_on < day)
+    .sort((a, b) =>
+      a.occurred_on !== b.occurred_on
+        ? a.occurred_on.localeCompare(b.occurred_on)
+        : Number(a.type === "valuation") - Number(b.type === "valuation"),
+    );
+  if (lots.length === 0) return null;
+  let bal = 0;
+  for (const t of lots) {
+    bal = t.type === "valuation" ? Number(t.amount) || 0 : bal + txnSign(t.type) * (Number(t.amount) || 0);
+  }
+  return bal;
+}
+
+interface Mark {
+  asset_id: string;
+  occurred_on: string;
+  amount: number;
+}
 
 function readLocalPortfolio(): Portfolio {
   try {
@@ -119,8 +159,15 @@ interface PortfolioContextValue {
     },
   ) => Promise<void>;
   removeAsset: (id: string) => Promise<void>;
-  /** Patch an existing asset (e.g. rename, reassign folder). */
+  /** Patch an existing asset (e.g. rename, reassign folder, change $ value). */
   updateAsset: (id: string, patch: Partial<Asset>) => Promise<void>;
+  /** Monthly income / expenses tracker. */
+  cashflow: Cashflow;
+  updateCashflow: (patch: Partial<Cashflow>) => Promise<void>;
+  /** Record a paycheck: adds it to the pay-into account's balance. */
+  logPaycheck: (amount: number, date: string) => Promise<void>;
+  /** Undo a logged paycheck (subtracts it back out). */
+  removePaycheck: (id: string) => Promise<void>;
   /** Rename a folder and/or move all its assets to another asset class. */
   updateFolder: (
     from: { category: string; name: string },
@@ -205,6 +252,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
               ...(pf as Portfolio),
               custom_categories: (pf as Portfolio).custom_categories ?? [],
               category_order: (pf as Portfolio).category_order ?? [],
+              cashflow: (pf as Portfolio).cashflow ?? {},
             }
           : null,
       );
@@ -340,16 +388,14 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       let updatedAsset: Asset | undefined;
       const nextAssets = assetsRef.current.map((a) => {
         if (a.id !== txn.asset_id) return a;
-        const costBasis = lots.reduce(
-          (s, t) => s + txnSign(t.type) * (Number(t.amount) || 0),
-          0,
-        );
+        const costBasis = lots
+          .filter(isFlow)
+          .reduce((s, t) => s + txnSign(t.type) * (Number(t.amount) || 0), 0);
         const patch: Partial<Asset> = { cost_basis_total: costBasis };
         if (isTradableCategory(a.category)) {
-          const shares = lots.reduce(
-            (s, t) => s + txnSign(t.type) * (Number(t.shares) || 0),
-            0,
-          );
+          const shares = lots
+            .filter(isFlow)
+            .reduce((s, t) => s + txnSign(t.type) * (Number(t.shares) || 0), 0);
           if (shares) patch.shares = shares;
         }
         updatedAsset = { ...a, ...patch };
@@ -394,16 +440,14 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       let updatedAsset: Asset | undefined;
       const nextAssets = assetsRef.current.map((a) => {
         if (a.id !== removed.asset_id) return a;
-        const costBasis = lots.reduce(
-          (s, t) => s + txnSign(t.type) * (Number(t.amount) || 0),
-          0,
-        );
+        const costBasis = lots
+          .filter(isFlow)
+          .reduce((s, t) => s + txnSign(t.type) * (Number(t.amount) || 0), 0);
         const patch: Partial<Asset> = { cost_basis_total: costBasis };
         if (isTradableCategory(a.category)) {
-          patch.shares = lots.reduce(
-            (s, t) => s + txnSign(t.type) * (Number(t.shares) || 0),
-            0,
-          );
+          patch.shares = lots
+            .filter(isFlow)
+            .reduce((s, t) => s + txnSign(t.type) * (Number(t.shares) || 0), 0);
         }
         updatedAsset = { ...a, ...patch };
         return updatedAsset;
@@ -612,12 +656,94 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     [supabase, portfolio, storageMode],
   );
 
+  /**
+   * Upsert balance snapshots (one per asset per day) — these are what let the
+   * chart show a manual asset's value changing over time.
+   */
+  const upsertMarks = useCallback(
+    async (marks: Mark[]) => {
+      if (marks.length === 0) return;
+      const keys = new Set(marks.map((m) => `${m.asset_id}|${m.occurred_on}`));
+      const replaced = txnsRef.current.filter(
+        (t) => t.type === "valuation" && keys.has(`${t.asset_id}|${t.occurred_on}`),
+      );
+      const replacedIds = new Set(replaced.map((t) => t.id));
+      const now = new Date().toISOString();
+      const rows: Transaction[] = marks.map((m) => ({
+        id: crypto.randomUUID(),
+        user_id: user?.id ?? "local",
+        asset_id: m.asset_id,
+        type: "valuation",
+        occurred_on: m.occurred_on,
+        amount: Math.round(m.amount * 100) / 100,
+        shares: null,
+        price_per_unit: null,
+        created_at: now,
+      }));
+      const next = [...txnsRef.current.filter((t) => !replacedIds.has(t.id)), ...rows];
+      setTransactions(next);
+      txnsRef.current = next;
+
+      if (storageMode === "local") {
+        writeLocalTransactions(next);
+        return;
+      }
+      if (!supabase || !user) return;
+      if (replaced.length > 0) {
+        await supabase.from("transactions").delete().in("id", [...replacedIds]);
+      }
+      const { error } = await supabase.from("transactions").insert(rows);
+      if (error) toast.error("Couldn't save balance history");
+    },
+    [supabase, user, storageMode],
+  );
+
+  /**
+   * Snapshots for a manual asset whose value just changed today. If the log
+   * doesn't already explain the old value, anchor it on yesterday so the chart
+   * shows the change happening today (not a jump somewhere in the past).
+   */
+  const marksForChange = useCallback(
+    (asset: Asset, oldValue: number, newValue: number): Mark[] => {
+      const today = localDay();
+      const marks: Mark[] = [];
+      const hasEventToday = txnsRef.current.some(
+        (t) => t.asset_id === asset.id && t.occurred_on === today,
+      );
+      if (!hasEventToday && localDay(asset.created_at) < today) {
+        const before = balanceBefore(txnsRef.current, asset.id, today);
+        if (before == null || Math.abs(before - oldValue) > 0.005) {
+          marks.push({ asset_id: asset.id, occurred_on: addDays(today, -1), amount: oldValue });
+        }
+      }
+      marks.push({ asset_id: asset.id, occurred_on: today, amount: newValue });
+      return marks;
+    },
+    [],
+  );
+
   const updateAsset = useCallback(
-    async (id: string, patch: Partial<Asset>) => {
+    async (id: string, patch: Partial<Asset>, opts?: { skipMark?: boolean }) => {
       const prev = assetsRef.current;
+      const before = prev.find((a) => a.id === id);
       const next = prev.map((a) => (a.id === id ? { ...a, ...patch } : a));
       setAssets(next);
       assetsRef.current = next;
+
+      // A changed $ value on a manually-valued asset is a real net-worth move.
+      const after = next.find((a) => a.id === id);
+      if (
+        !opts?.skipMark &&
+        before &&
+        after &&
+        patch.value !== undefined &&
+        Math.abs((Number(before.value) || 0) - (Number(patch.value) || 0)) > 0.005 &&
+        !isLivePriced(after)
+      ) {
+        await upsertMarks(
+          marksForChange(after, Number(before.value) || 0, Number(patch.value) || 0),
+        );
+      }
 
       if (storageMode === "local") {
         writeLocal(next, portfolio ?? readLocalPortfolio());
@@ -631,8 +757,118 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         toast.error("Couldn't update asset");
       }
     },
-    [supabase, portfolio, storageMode],
+    [supabase, portfolio, storageMode, upsertMarks, marksForChange],
   );
+
+  // ── Cash flow (monthly income + expenses) ────────────────────────────────
+  const cashflow: Cashflow = useMemo(() => portfolio?.cashflow ?? {}, [portfolio?.cashflow]);
+  const portfolioRef = useRef(portfolio);
+  useEffect(() => {
+    portfolioRef.current = portfolio;
+  }, [portfolio]);
+
+  const updateCashflow = useCallback(
+    async (patch: Partial<Cashflow>) => {
+      const pf = portfolioRef.current;
+      if (!pf) return;
+      const nextCf: Cashflow = { ...(pf.cashflow ?? {}), ...patch };
+      // Start deducting expenses from today forward once there's an account
+      // and an amount — never retroactively.
+      if (!nextCf.expenses_applied_through && nextCf.account_id && (nextCf.monthly_expenses ?? 0) > 0) {
+        nextCf.expenses_applied_through = localDay();
+      }
+      const next = { ...pf, cashflow: nextCf };
+      setPortfolio(next);
+      portfolioRef.current = next;
+
+      if (storageMode === "local") {
+        writeLocal(assetsRef.current, next);
+        return;
+      }
+      if (!supabase) return;
+      const { error } = await supabase
+        .from("portfolios")
+        .update({ cashflow: nextCf })
+        .eq("id", pf.id);
+      if (error) {
+        setPortfolio(pf);
+        portfolioRef.current = pf;
+        toast.error("Couldn't save cash flow");
+      }
+    },
+    [supabase, storageMode],
+  );
+
+  const logPaycheck = useCallback(
+    async (amount: number, date: string) => {
+      const cf = portfolioRef.current?.cashflow ?? {};
+      const acct = assetsRef.current.find((a) => a.id === cf.account_id);
+      if (!acct || !(amount > 0)) {
+        toast.error("Pick the account your pay goes into first.");
+        return;
+      }
+      await updateAsset(acct.id, { value: (Number(acct.value) || 0) + amount });
+      const paychecks = [
+        { id: crypto.randomUUID(), date, amount },
+        ...(cf.paychecks ?? []),
+      ].slice(0, 36);
+      await updateCashflow({ paychecks });
+      toast.success(`Added ${amount.toLocaleString("en-US", { style: "currency", currency: "USD" })} to ${acct.name}`);
+    },
+    [updateAsset, updateCashflow],
+  );
+
+  const removePaycheck = useCallback(
+    async (id: string) => {
+      const cf = portfolioRef.current?.cashflow ?? {};
+      const pc = (cf.paychecks ?? []).find((p) => p.id === id);
+      if (!pc) return;
+      const acct = assetsRef.current.find((a) => a.id === cf.account_id);
+      if (acct) await updateAsset(acct.id, { value: (Number(acct.value) || 0) - pc.amount });
+      await updateCashflow({ paychecks: (cf.paychecks ?? []).filter((p) => p.id !== id) });
+    },
+    [updateAsset, updateCashflow],
+  );
+
+  // Daily expense burn: once a day, subtract (monthly expenses ÷ days/month)
+  // for every day since the last run from the pay-into account, writing one
+  // balance snapshot per day so the chart slopes down accurately.
+  const applyingExpenses = useRef(false);
+  useEffect(() => {
+    if (loading || applyingExpenses.current) return;
+    const cf = portfolio?.cashflow;
+    const monthly = Number(cf?.monthly_expenses) || 0;
+    const through = cf?.expenses_applied_through;
+    const acct = assets.find((a) => a.id === cf?.account_id);
+    if (!cf || !acct || monthly <= 0 || !through) return;
+    const today = localDay();
+    const days = daysBetween(through, today);
+    if (days <= 0) return;
+
+    applyingExpenses.current = true;
+    (async () => {
+      try {
+        const daily = (monthly * 12) / 365;
+        const start = Number(acct.value) || 0;
+        const marks: Mark[] = [{ asset_id: acct.id, occurred_on: through, amount: start }];
+        // One snapshot per day (cap the backlog so a long absence stays cheap).
+        const stepDays = days > 90 ? [days] : Array.from({ length: days }, (_, i) => i + 1);
+        for (const n of stepDays) {
+          marks.push({ asset_id: acct.id, occurred_on: addDays(through, n), amount: start - daily * n });
+        }
+        const end = Math.round((start - daily * days) * 100) / 100;
+        // Don't clobber a snapshot already recorded on the last-applied day.
+        const hasMarkThrough = txnsRef.current.some(
+          (t) => t.asset_id === acct.id && t.type === "valuation" && t.occurred_on === through,
+        );
+        await upsertMarks(hasMarkThrough ? marks.slice(1) : marks);
+        await updateAsset(acct.id, { value: end }, { skipMark: true });
+        await updateCashflow({ expenses_applied_through: today });
+      } finally {
+        applyingExpenses.current = false;
+      }
+    })();
+  }, [loading, portfolio?.cashflow, assets, upsertMarks, updateAsset, updateCashflow]);
 
   /** Rename a folder and/or move every asset in it to a different asset class. */
   const updateFolder = useCallback(
@@ -954,6 +1190,10 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     addAsset,
     removeAsset,
     updateAsset,
+    cashflow,
+    updateCashflow,
+    logPaycheck,
+    removePaycheck,
     updateFolder,
     transactions,
     addTransaction,

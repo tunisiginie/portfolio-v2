@@ -34,7 +34,7 @@ export function TransactionsDialog({
   const rows = useMemo(
     () =>
       transactions
-        .filter((t) => t.asset_id === assetId)
+        .filter((t) => t.asset_id === assetId && t.type !== "valuation")
         .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on)),
     [transactions, assetId],
   );

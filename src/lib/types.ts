@@ -42,7 +42,12 @@ export type NewAsset = Pick<Asset, "category" | "name"> &
     >
   >;
 
-export type TransactionType = "buy" | "sell" | "deposit" | "withdraw";
+/**
+ * buy/sell/deposit/withdraw move money in or out of an asset (cost basis).
+ * valuation is a balance snapshot: "this asset was worth `amount` on this day".
+ * It never touches cost basis — it only drives the net-worth-over-time chart.
+ */
+export type TransactionType = "buy" | "sell" | "deposit" | "withdraw" | "valuation";
 
 export interface Transaction {
   id: string;
@@ -87,7 +92,29 @@ export interface Portfolio {
   custom_categories: CustomCategory[];
   /** Ordered slug list controlling asset-class section order. */
   category_order: string[];
+  /** Monthly income / expense tracker settings (see cashflow-card). */
+  cashflow?: Cashflow;
   created_at: string;
+}
+
+export type PayFrequency = "monthly" | "semimonthly" | "biweekly" | "weekly";
+
+export interface Paycheck {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  amount: number;
+}
+
+export interface Cashflow {
+  monthly_income?: number;
+  monthly_expenses?: number;
+  pay_frequency?: PayFrequency;
+  /** Asset that paychecks land in and daily expenses come out of. */
+  account_id?: string | null;
+  /** Last local day (YYYY-MM-DD) whose expenses have been deducted. */
+  expenses_applied_through?: string;
+  paychecks?: Paycheck[];
 }
 
 export interface Profile {

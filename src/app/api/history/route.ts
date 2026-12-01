@@ -6,15 +6,21 @@ import {
 } from "@/lib/quotes";
 import type { ValuePoint } from "@/lib/types";
 
-// Reconstructs a daily portfolio value series from each asset's contribution
-// lots + historical prices. Stateless (no DB) so it serves both local and cloud
-// mode, mirroring /api/quote/batch.
+// Reconstructs a daily NET WORTH series from each asset's events + historical
+// prices. Stateless (no DB) so it serves both local and cloud mode.
+//
+// Net-worth rules (so the line only moves when wealth actually changes):
+//  • Before an asset's first known event it is held flat at its first known
+//    value — adding/importing an existing account is NOT a gain.
+//  • Manual assets follow a running balance: deposits/buys add, sells/
+//    withdrawals subtract, and `valuation` snapshots set the exact balance.
+//  • Tradable assets follow shares × historical close (valuations ignored).
 
 interface Lot {
   date: string; // YYYY-MM-DD
   amount: number; // USD cash moved
   shares?: number | null; // units (tradable assets)
-  type?: "buy" | "sell" | "deposit" | "withdraw";
+  type?: "buy" | "sell" | "deposit" | "withdraw" | "valuation";
 }
 
 interface Holding {
@@ -26,6 +32,10 @@ interface Holding {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const sign = (t?: string) => (t === "sell" || t === "withdraw" ? -1 : 1);
+const isMark = (t?: string) => t === "valuation";
+/** Date order; on the same day, flows apply before the balance snapshot. */
+const lotOrder = (a: Lot, b: Lot) =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : Number(isMark(a.type)) - Number(isMark(b.type));
 
 function isTradable(h: Holding): boolean {
   return (h.category === "stocks" || h.category === "crypto") && !!h.ticker?.trim();
@@ -89,6 +99,7 @@ export async function POST(request: Request) {
     const tradable = isTradable(h);
     return h.lots.map((l) => {
       let shares = l.shares ?? null;
+      if (isMark(l.type)) return { ...l, shares: 0 };
       if (tradable && (shares == null || shares === 0)) {
         const close = closeOnOrBefore(histories[i], l.date);
         shares = close && close > 0 ? l.amount / close : 0;
@@ -97,37 +108,65 @@ export async function POST(request: Request) {
     });
   });
 
-  const series: ValuePoint[] = [];
-  for (let ms = startMs; ms <= todayMs; ms += DAY_MS) {
-    const day = isoDay(ms);
-    let value = 0;
-    let costBasis = 0;
+  const days: string[] = [];
+  for (let ms = startMs; ms <= todayMs; ms += DAY_MS) days.push(isoDay(ms));
 
-    holdings.forEach((h, i) => {
-      const tradable = isTradable(h);
-      const lots = resolvedLots[i];
-      if (tradable) {
-        let sharesHeld = 0;
-        for (const l of lots) {
-          if (l.date <= day) sharesHeld += sign(l.type) * l.shares;
+  const totals = days.map(() => ({ value: 0, costBasis: 0 }));
+
+  holdings.forEach((h, i) => {
+    const tradable = isTradable(h);
+    const lots = [...resolvedLots[i]].sort(lotOrder);
+    if (lots.length === 0) return;
+    const v = new Array<number>(days.length).fill(0);
+    const c = new Array<number>(days.length).fill(0);
+
+    let j = 0;
+    let balance = 0;
+    let basis = 0;
+    let sharesHeld = 0;
+    days.forEach((day, k) => {
+      while (j < lots.length && lots[j].date <= day) {
+        const l = lots[j++];
+        if (isMark(l.type)) {
+          balance = l.amount;
+        } else {
+          balance += sign(l.type) * l.amount;
+          basis += sign(l.type) * l.amount;
+          sharesHeld += sign(l.type) * (l.shares ?? 0);
         }
+      }
+      if (tradable) {
         // Back-fill the earliest known close for days before the first data
         // point (e.g. a weekend/holiday start) so the line never dips to zero.
         const close = closeOnOrBefore(histories[i], day) ?? histories[i][0]?.close ?? null;
-        if (close != null) value += sharesHeld * close;
+        v[k] = close != null ? sharesHeld * close : 0;
       } else {
-        // Manual asset: held flat at net contributed capital from each lot date.
-        for (const l of lots) {
-          if (l.date <= day) value += sign(l.type) * l.amount;
-        }
+        v[k] = balance;
       }
-      for (const l of lots) {
-        if (l.date <= day) costBasis += sign(l.type) * l.amount;
-      }
+      c[k] = basis;
     });
 
-    series.push({ date: day, value, costBasis });
-  }
+    // Hold flat at the first known value before tracking began, so adding an
+    // account shows up as zero change instead of a fake spike.
+    const firstIdx = days.findIndex((d) => d >= lots[0].date);
+    if (firstIdx > 0) {
+      for (let k = 0; k < firstIdx; k++) {
+        v[k] = v[firstIdx];
+        c[k] = c[firstIdx];
+      }
+    }
+
+    for (let k = 0; k < days.length; k++) {
+      totals[k].value += v[k];
+      totals[k].costBasis += c[k];
+    }
+  });
+
+  const series: ValuePoint[] = days.map((date, k) => ({
+    date,
+    value: totals[k].value,
+    costBasis: totals[k].costBasis,
+  }));
 
   return NextResponse.json({ series });
 }
