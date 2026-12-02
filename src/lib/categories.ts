@@ -66,6 +66,34 @@ export function categoryLabel(slug: string): string {
   return CATEGORY_MAP[slug as CategorySlug]?.label ?? slug;
 }
 
+/** Asset classes the growth chart always tracks (invested money). */
+const GROWTH_CATEGORIES = new Set(["stocks", "crypto", "roth", "savings"]);
+
+/**
+ * Invested or interest-earning — what the value-over-time chart tracks.
+ * Checking, real estate, vehicles etc. only count if they carry an APY.
+ */
+export function isGrowthAsset(a: { category: string; apy: number | null }): boolean {
+  return GROWTH_CATEGORIES.has(a.category) || (Number(a.apy) || 0) > 0;
+}
+
+/** Has a ticker + units we can price from the market (incl. Roth IRA holdings). */
+export function isMarketPriced(a: {
+  category: string;
+  ticker: string | null;
+  shares: number | null;
+  pricing_mode?: string;
+}): boolean {
+  if (!a.ticker?.trim()) return false;
+  if (isTradable(a.category)) return a.pricing_mode === "LIVE";
+  return a.category === "roth" && (Number(a.shares) || 0) > 0;
+}
+
+/** Monthly rate from an annual percentage yield (interest credited once a month). */
+export function monthlyRate(apy: number): number {
+  return Math.pow(1 + apy / 100, 1 / 12) - 1;
+}
+
 /** Tradable = priced by ticker (stocks, crypto) — eligible for share-based history. */
 export function isTradable(slug: string): boolean {
   return slug === "stocks" || slug === "crypto";

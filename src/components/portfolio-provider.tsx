@@ -23,7 +23,7 @@ import type {
   Transaction,
   ValuePoint,
 } from "@/lib/types";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, isGrowthAsset, isMarketPriced, monthlyRate } from "@/lib/categories";
 
 // ─── localStorage keys ────────────────────────────────────────────────────────
 const LS_ASSETS = "ft_v1_assets";
@@ -71,8 +71,21 @@ const daysBetween = (from: string, to: string) =>
   );
 /** Money-moving events (count toward cost basis); excludes balance snapshots. */
 const isFlow = (t: Transaction) => t.type !== "valuation";
-const isLivePriced = (a: Asset) =>
-  a.pricing_mode === "LIVE" && isTradableCategory(a.category) && !!a.ticker?.trim();
+const isLivePriced = (a: Asset) => isMarketPriced(a);
+/** 1st-of-month dates d with from < d <= to (when monthly interest posts). */
+function interestDaysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  let y = Number(from.slice(0, 4));
+  let m = Number(from.slice(5, 7)); // next month after `from` (1-based → index)
+  for (let guard = 0; guard < 120; guard++) {
+    if (m === 12) { y += 1; m = 1; } else { m += 1; }
+    const d = `${y}-${String(m).padStart(2, "0")}-01`;
+    if (d > to) break;
+    if (d > from) out.push(d);
+  }
+  return out;
+}
+const HISTORY_YEARS = 5;
 
 /** An asset's balance at the end of the day before `day`, from its event log. */
 function balanceBefore(txns: Transaction[], assetId: string, day: string): number | null {
@@ -143,6 +156,8 @@ interface PortfolioContextValue {
   portfolio: Portfolio | null;
   assets: Asset[];
   totalBalance: number;
+  /** Invested + interest-earning assets only (what the chart tracks). */
+  investedBalance: number;
   totalCostBasis: number;
   totalReturn: number;
   /** True while a price refresh is in flight. */
@@ -336,6 +351,10 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     () => assets.reduce((s, a) => s + (Number(a.value) || 0), 0),
     [assets],
   );
+  const investedBalance = useMemo(
+    () => assets.filter(isGrowthAsset).reduce((s, a) => s + (Number(a.value) || 0), 0),
+    [assets],
+  );
   const totalCostBasis = useMemo(
     () => assets.reduce((s, a) => s + (Number(a.cost_basis_total) || 0), 0),
     [assets],
@@ -478,7 +497,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
 
   // Reconstruct the daily value series from holdings + their contribution lots.
   const loadHistory = useCallback(async () => {
-    const currentAssets = assetsRef.current;
+    // The chart tracks invested + interest-earning money only.
+    const currentAssets = assetsRef.current.filter(isGrowthAsset);
     if (currentAssets.length === 0) {
       setValueSeries([]);
       return;
@@ -513,7 +533,11 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/history", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ holdings }),
+        body: JSON.stringify({
+          holdings,
+          // Go back up to 5 years so market holdings show their real history.
+          from: addDays(localDay(), -Math.round(HISTORY_YEARS * 365.25)),
+        }),
       });
       if (!res.ok) return;
       const { series } = (await res.json()) as { series: ValuePoint[] };
@@ -537,6 +561,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
           a.created_at,
           a.cost_basis_total,
           a.shares,
+          a.apy,
         ]),
         t: transactions.map((t) => [
           t.id,
@@ -830,45 +855,101 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     [updateAsset, updateCashflow],
   );
 
-  // Daily expense burn: once a day, subtract (monthly expenses ÷ days/month)
-  // for every day since the last run from the pay-into account, writing one
-  // balance snapshot per day so the chart slopes down accurately.
-  const applyingExpenses = useRef(false);
+  // Daily upkeep, run when the app opens:
+  //  1. Interest — every asset with an APY gets one month of interest credited
+  //     on the 1st of each month (monthly compounding from the APY).
+  //  2. Expenses — (monthly expenses × 12 ÷ 365) per day comes out of the
+  //     pay-into account for every day since the last run.
+  // Each writes dated balance snapshots so the chart moves on the right days.
+  const upkeepRunning = useRef(false);
   useEffect(() => {
-    if (loading || applyingExpenses.current) return;
-    const cf = portfolio?.cashflow;
-    const monthly = Number(cf?.monthly_expenses) || 0;
-    const through = cf?.expenses_applied_through;
-    const acct = assets.find((a) => a.id === cf?.account_id);
-    if (!cf || !acct || monthly <= 0 || !through) return;
+    if (loading || upkeepRunning.current || !portfolio) return;
     const today = localDay();
-    const days = daysBetween(through, today);
-    if (days <= 0) return;
+    const cf = portfolio.cashflow ?? {};
+    const interestThrough = cf.interest_through ?? {};
+    const interestDue = assets.filter(
+      (a) =>
+        (Number(a.apy) || 0) > 0 &&
+        !isLivePriced(a) &&
+        (!interestThrough[a.id] || interestDaysBetween(interestThrough[a.id], today).length > 0),
+    );
+    const monthlyExp = Number(cf.monthly_expenses) || 0;
+    const expThrough = cf.expenses_applied_through;
+    const expDue =
+      monthlyExp > 0 &&
+      !!expThrough &&
+      daysBetween(expThrough, today) > 0 &&
+      assets.some((a) => a.id === cf.account_id);
+    if (interestDue.length === 0 && !expDue) return;
 
-    applyingExpenses.current = true;
+    upkeepRunning.current = true;
     (async () => {
       try {
-        const daily = (monthly * 12) / 365;
-        const start = Number(acct.value) || 0;
-        const marks: Mark[] = [{ asset_id: acct.id, occurred_on: through, amount: start }];
-        // One snapshot per day (cap the backlog so a long absence stays cheap).
-        const stepDays = days > 90 ? [days] : Array.from({ length: days }, (_, i) => i + 1);
-        for (const n of stepDays) {
-          marks.push({ asset_id: acct.id, occurred_on: addDays(through, n), amount: start - daily * n });
+        const patch: Partial<Cashflow> = {};
+        const valueOf = (id: string) =>
+          Number(assetsRef.current.find((a) => a.id === id)?.value) || 0;
+        const hasMarkOn = (id: string, day: string) =>
+          txnsRef.current.some(
+            (t) => t.asset_id === id && t.type === "valuation" && t.occurred_on === day,
+          );
+
+        if (interestDue.length > 0) {
+          const nextThrough = { ...interestThrough };
+          let credited = 0;
+          for (const a of interestDue) {
+            const through = interestThrough[a.id];
+            nextThrough[a.id] = today;
+            if (!through) continue; // start earning from today, never retroactive
+            const r = monthlyRate(Number(a.apy) || 0);
+            let v = valueOf(a.id);
+            const start = v;
+            const marks: Mark[] = hasMarkOn(a.id, through)
+              ? []
+              : [{ asset_id: a.id, occurred_on: through, amount: v }];
+            for (const d of interestDaysBetween(through, today)) {
+              v *= 1 + r;
+              marks.push({ asset_id: a.id, occurred_on: d, amount: v });
+            }
+            await upsertMarks(marks);
+            await updateAsset(a.id, { value: Math.round(v * 100) / 100 }, { skipMark: true });
+            credited += v - start;
+          }
+          patch.interest_through = nextThrough;
+          if (credited > 0.005) {
+            toast.success(
+              `Interest credited: +${credited.toLocaleString("en-US", { style: "currency", currency: "USD" })}`,
+            );
+          }
         }
-        const end = Math.round((start - daily * days) * 100) / 100;
-        // Don't clobber a snapshot already recorded on the last-applied day.
-        const hasMarkThrough = txnsRef.current.some(
-          (t) => t.asset_id === acct.id && t.type === "valuation" && t.occurred_on === through,
-        );
-        await upsertMarks(hasMarkThrough ? marks.slice(1) : marks);
-        await updateAsset(acct.id, { value: end }, { skipMark: true });
-        await updateCashflow({ expenses_applied_through: today });
+
+        if (expDue && expThrough && cf.account_id) {
+          const acctId = cf.account_id;
+          const days = daysBetween(expThrough, today);
+          const daily = (monthlyExp * 12) / 365;
+          const start = valueOf(acctId);
+          const marks: Mark[] = hasMarkOn(acctId, expThrough)
+            ? []
+            : [{ asset_id: acctId, occurred_on: expThrough, amount: start }];
+          // One snapshot per day (cap the backlog so a long absence stays cheap).
+          const steps = days > 90 ? [days] : Array.from({ length: days }, (_, i) => i + 1);
+          for (const n of steps) {
+            marks.push({ asset_id: acctId, occurred_on: addDays(expThrough, n), amount: start - daily * n });
+          }
+          await upsertMarks(marks);
+          await updateAsset(
+            acctId,
+            { value: Math.round((start - daily * days) * 100) / 100 },
+            { skipMark: true },
+          );
+          patch.expenses_applied_through = today;
+        }
+
+        await updateCashflow(patch);
       } finally {
-        applyingExpenses.current = false;
+        upkeepRunning.current = false;
       }
     })();
-  }, [loading, portfolio?.cashflow, assets, upsertMarks, updateAsset, updateCashflow]);
+  }, [loading, portfolio, assets, upsertMarks, updateAsset, updateCashflow]);
 
   /** Rename a folder and/or move every asset in it to a different asset class. */
   const updateFolder = useCallback(
@@ -1059,13 +1140,16 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
 
   const refreshPrices = useCallback(
     async (force = false) => {
-      const live = assets.filter((a) => a.pricing_mode === "LIVE");
+      // LIVE assets + Roth IRA holdings that have a ticker and units.
+      const live = assets.filter(
+        (a) => a.pricing_mode === "LIVE" || (a.category === "roth" && isMarketPriced(a)),
+      );
       if (live.length === 0) return;
       setRefreshing(true);
       try {
         const items = live.map((a) => ({
           id: a.id,
-          category: a.category,
+          category: a.category === "roth" ? "stocks" : a.category,
           ticker: a.ticker,
           shares: a.shares,
           address: a.address,
@@ -1183,6 +1267,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     portfolio,
     assets,
     totalBalance,
+    investedBalance,
     totalCostBasis,
     totalReturn,
     refreshing,

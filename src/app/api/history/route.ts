@@ -37,8 +37,12 @@ const isMark = (t?: string) => t === "valuation";
 const lotOrder = (a: Lot, b: Lot) =>
   a.date < b.date ? -1 : a.date > b.date ? 1 : Number(isMark(a.type)) - Number(isMark(b.type));
 
+/** Priced from market history: stocks, crypto, and Roth IRA holdings with a ticker. */
 function isTradable(h: Holding): boolean {
-  return (h.category === "stocks" || h.category === "crypto") && !!h.ticker?.trim();
+  return (
+    (h.category === "stocks" || h.category === "crypto" || h.category === "roth") &&
+    !!h.ticker?.trim()
+  );
 }
 
 /** Latest close on/before `day` from an ascending price series. */
@@ -114,7 +118,9 @@ export async function POST(request: Request) {
   const totals = days.map(() => ({ value: 0, costBasis: 0 }));
 
   holdings.forEach((h, i) => {
-    const tradable = isTradable(h);
+    // No price history (lookup failed / unknown ticker) → value it like a
+    // manual asset from its recorded amounts instead of dropping it to $0.
+    const tradable = isTradable(h) && histories[i].length > 0;
     const lots = [...resolvedLots[i]].sort(lotOrder);
     if (lots.length === 0) return;
     const v = new Array<number>(days.length).fill(0);
@@ -146,12 +152,23 @@ export async function POST(request: Request) {
       c[k] = basis;
     });
 
-    // Hold flat at the first known value before tracking began, so adding an
-    // account shows up as zero change instead of a fake spike.
+    // Before tracking began: market holdings replay the starting position at
+    // historical prices (so 1Y/5Y show real ups and downs); everything else
+    // holds flat at its first known value. Either way, adding an account is
+    // never a fake spike.
     const firstIdx = days.findIndex((d) => d >= lots[0].date);
     if (firstIdx > 0) {
+      let startShares = 0;
+      for (const l of lots) {
+        if (l.date === lots[0].date && !isMark(l.type)) startShares += sign(l.type) * (l.shares ?? 0);
+      }
       for (let k = 0; k < firstIdx; k++) {
-        v[k] = v[firstIdx];
+        if (tradable && startShares > 0) {
+          const close = closeOnOrBefore(histories[i], days[k]) ?? histories[i][0]?.close ?? null;
+          v[k] = close != null ? startShares * close : v[firstIdx];
+        } else {
+          v[k] = v[firstIdx];
+        }
         c[k] = c[firstIdx];
       }
     }

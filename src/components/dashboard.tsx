@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { Plus, RefreshCw, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { AllocationChart } from "@/components/allocation-chart";
 import { ValueChart } from "@/components/value-chart";
@@ -15,14 +15,15 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePortfolio } from "@/components/portfolio-provider";
-import { formatCurrency, formatPercent } from "@/lib/format";
+import { formatCurrency } from "@/lib/format";
 
 export function Dashboard() {
   const {
     loading,
     assets,
     totalBalance,
-    valueSeries,
+    investedBalance,
+    cashflow,
     refreshing,
     refreshPrices,
   } = usePortfolio();
@@ -36,12 +37,10 @@ export function Dashboard() {
     setAddOpen(true);
   };
 
-  // All-time change in NET WORTH since tracking began (newly added accounts
-  // count as already-owned, so they don't show up as fake gains).
-  const startValue = valueSeries[0]?.value ?? 0;
-  const dollarReturn = totalBalance - startValue;
-  const totalReturn = startValue > 0 ? (dollarReturn / startValue) * 100 : 0;
-  const gain = dollarReturn >= 0;
+  // Once income/expenses are set up, the cash flow card moves to the bottom.
+  const cashflowSetUp =
+    (cashflow.monthly_income ?? 0) > 0 || (cashflow.monthly_expenses ?? 0) > 0;
+  const investedPct = totalBalance > 0 ? (investedBalance / totalBalance) * 100 : 0;
   const hasLive = assets.some((a) => a.pricing_mode === "LIVE");
 
   const refreshButton = hasLive ? (
@@ -76,24 +75,14 @@ export function Dashboard() {
               {formatCurrency(totalBalance)}
             </p>
           )}
-          {valueSeries.length > 1 && !loading && (
-            <div
-              className={`mt-3 flex items-center gap-1.5 text-base font-medium ${
-                gain ? "text-success" : "text-destructive"
-              }`}
-            >
-              {gain ? (
-                <ArrowUpRight className="size-5" />
-              ) : (
-                <ArrowDownRight className="size-5" />
-              )}
-              <span className="nums">
-                {gain ? "+" : "−"}
-                {formatCurrency(Math.abs(dollarReturn))}
-              </span>
-              <span className="nums opacity-70">({formatPercent(totalReturn)})</span>
-              <span className="text-sm font-normal text-muted-foreground">All time</span>
-            </div>
+          {investedBalance > 0 && !loading && (
+            <p className="mt-3 text-sm text-muted-foreground">
+              <span className="nums font-medium text-foreground">
+                {formatCurrency(investedBalance)}
+              </span>{" "}
+              invested &amp; earning interest{" "}
+              <span className="nums">({Math.round(investedPct)}%)</span>
+            </p>
           )}
         </Card>
 
@@ -104,8 +93,8 @@ export function Dashboard() {
           </Card>
         )}
 
-        {/* Monthly income + expenses */}
-        {!loading && assets.length > 0 && (
+        {/* Monthly income + expenses (up top until it's set up) */}
+        {!loading && assets.length > 0 && !cashflowSetUp && (
           <Card className="glass border-0 p-6">
             <CashflowCard />
           </Card>
@@ -138,6 +127,12 @@ export function Dashboard() {
 
         {/* Detailed breakdown + custom asset types (also hosts "Add asset type") */}
         {!loading && <CategoryAccordions onAddAsset={openAdd} />}
+
+        {!loading && assets.length > 0 && cashflowSetUp && (
+          <Card className="glass border-0 p-6">
+            <CashflowCard />
+          </Card>
+        )}
 
         {loading && (
           <div className="space-y-3">

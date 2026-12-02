@@ -28,6 +28,8 @@ interface Candidate {
   purchase_date: string | null;
   /** Existing asset this row updates (null → added as a new asset). */
   match_id: string | null;
+  /** Interest rate % if the screenshot showed one. */
+  apy: number | null;
   include: boolean;
 }
 
@@ -190,6 +192,7 @@ export function ImportDialog({
           value: r.value,
         };
         if (r.group_name?.trim()) patch.group_name = r.group_name.trim();
+        if (r.apy != null && r.apy > 0) patch.apy = r.apy;
         if (existing.pricing_mode === "LIVE" && r.shares) patch.shares = r.shares;
         await updateAsset(existing.id, patch);
         updated++;
@@ -204,6 +207,7 @@ export function ImportDialog({
           shares: tradable && r.shares ? r.shares : undefined,
           value: r.value,
           cost_basis_total: r.cost_basis_total ?? undefined,
+          apy: !tradable && r.apy != null && r.apy > 0 ? r.apy : undefined,
           pricing_mode: tradable ? "LIVE" : "MANUAL",
         },
         {
@@ -357,13 +361,25 @@ export function ImportDialog({
                         />
                       </>
                     ) : (
-                      <Input
-                        inputMode="decimal"
-                        value={String(r.value || "")}
-                        onChange={(e) => patch(i, { value: parseFloat(e.target.value) || 0 })}
-                        className="col-span-4 h-8 text-xs"
-                        placeholder="Value $"
-                      />
+                      <>
+                        <Input
+                          inputMode="decimal"
+                          value={String(r.value || "")}
+                          onChange={(e) => patch(i, { value: parseFloat(e.target.value) || 0 })}
+                          className="col-span-3 h-8 text-xs"
+                          placeholder="Value $"
+                        />
+                        <Input
+                          inputMode="decimal"
+                          value={r.apy != null ? String(r.apy) : ""}
+                          onChange={(e) =>
+                            patch(i, { apy: e.target.value ? parseFloat(e.target.value) : null })
+                          }
+                          className="h-8 text-xs"
+                          placeholder="APY%"
+                          aria-label="Interest rate (APY %)"
+                        />
+                      </>
                     )}
                   </div>
                   <Input

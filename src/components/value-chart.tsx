@@ -15,7 +15,7 @@ const RANGES = [
   { key: "1M", days: 30, label: "Past month" },
   { key: "3M", days: 90, label: "Past 3 months" },
   { key: "1Y", days: 365, label: "Past year" },
-  { key: "ALL", days: Infinity, label: "All time" },
+  { key: "5Y", days: 1826, label: "Past 5 years" },
 ] as const;
 
 type RangeKey = (typeof RANGES)[number]["key"];
@@ -23,7 +23,8 @@ type RangeKey = (typeof RANGES)[number]["key"];
 const CHART_HEIGHT = 160;
 
 export function ValueChart() {
-  const { valueSeries, totalBalance, historyLoading } = usePortfolio();
+  // Invested + interest-earning assets only (cash, property, cars excluded).
+  const { valueSeries, investedBalance: totalBalance, historyLoading } = usePortfolio();
   const [range, setRange] = useState<RangeKey>("1M");
   const [open, setOpen] = useState(true);
 
@@ -55,14 +56,16 @@ export function ValueChart() {
     const span = RANGES.find((r) => r.key === range)!.days;
     // Anchor the window on the series' latest date (pure — avoids Date.now()).
     const lastDate = valueSeries[valueSeries.length - 1].date;
-    const cutoff =
-      span === Infinity
-        ? ""
-        : new Date(new Date(lastDate).getTime() - span * 86400000)
-            .toISOString()
-            .slice(0, 10);
-    const sliced = span === Infinity ? valueSeries : valueSeries.filter((p) => p.date >= cutoff);
-    const points = sliced.length > 1 ? sliced : valueSeries.slice(-2);
+    const cutoff = new Date(new Date(lastDate).getTime() - span * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const sliced = valueSeries.filter((p) => p.date >= cutoff);
+    let points = sliced.length > 1 ? sliced : valueSeries.slice(-2);
+    // Long ranges: thin to ~weekly points so the line stays light on a phone.
+    if (points.length > 400) {
+      const step = Math.ceil(points.length / 300);
+      points = points.filter((_, i) => i % step === 0 || i === points.length - 1);
+    }
     if (points.length === 0) return [];
     return points.map((p, i) =>
       i === points.length - 1 ? { ...p, value: totalBalance } : p,
@@ -82,8 +85,10 @@ export function ValueChart() {
 
   return (
     <div>
+      <p className="text-xs font-medium text-muted-foreground">Investments &amp; interest</p>
+      <p className="nums text-2xl font-semibold tracking-tight">{formatCurrency(totalBalance)}</p>
       {/* Range performance readout + minimize toggle */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="mt-1 flex items-center justify-between gap-2">
         <div className={`flex items-center gap-1.5 text-sm font-medium ${gain ? "text-success" : "text-destructive"}`}>
           <span className="nums">
             {gain ? "+" : ""}

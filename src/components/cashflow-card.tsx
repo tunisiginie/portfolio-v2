@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { localDay, usePortfolio } from "@/components/portfolio-provider";
 import { formatCurrency } from "@/lib/format";
+import { monthlyRate } from "@/lib/categories";
 import type { PayFrequency } from "@/lib/types";
 
 const FREQUENCIES: { key: PayFrequency; label: string; perMonth: number }[] = [
@@ -77,6 +78,10 @@ export function CashflowCard() {
   const savingsRate = monthlyIncome > 0 ? (net / monthlyIncome) * 100 : null;
   const typicalCheck = monthlyIncome > 0 ? monthlyIncome / freq.perMonth : 0;
   const paychecks = cashflow.paychecks ?? [];
+  // Monthly interest across everything with an APY (credited on the 1st).
+  const interestMonthly = assets
+    .filter((a) => (Number(a.apy) || 0) > 0 && a.pricing_mode !== "LIVE")
+    .reduce((s, a) => s + (Number(a.value) || 0) * monthlyRate(Number(a.apy)), 0);
 
   function saveIncome() {
     const n = toNum(income);
@@ -139,6 +144,13 @@ export function CashflowCard() {
           </p>
         </div>
       </div>
+
+      {interestMonthly > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Interest: <span className="nums text-success">+{formatCurrency(interestMonthly)}</span>/mo,
+          added on the 1st
+        </p>
+      )}
 
       {open && (
         <div className="mt-4 space-y-3">

@@ -221,8 +221,24 @@ export async function fetchCryptoQuote(symbol: string): Promise<QuoteResult> {
   return { ok: false, reason: "rate_limited" };
 }
 
-/** Daily close history for a crypto since `fromISO` (keyless, via CoinGecko). */
+/**
+ * Daily close history for a crypto since `fromISO`. Yahoo (SYMBOL-USD) first —
+ * it has years of history keyless; CoinGecko's free tier caps at 365 days.
+ */
 export async function fetchCryptoHistory(
+  symbol: string,
+  fromISO: string,
+): Promise<PricePoint[]> {
+  const sym = symbol.trim().toUpperCase();
+  if (sym) {
+    const yahoo = await fetchStockHistory(`${sym}-USD`, fromISO);
+    if (yahoo.length > 0) return yahoo;
+  }
+  const yearAgo = new Date(Date.now() - 364 * 86400000).toISOString().slice(0, 10);
+  return fetchCryptoHistoryCoinGecko(symbol, fromISO < yearAgo ? yearAgo : fromISO);
+}
+
+async function fetchCryptoHistoryCoinGecko(
   symbol: string,
   fromISO: string,
 ): Promise<PricePoint[]> {

@@ -38,6 +38,7 @@ const SCHEMA = {
           cost_basis_total: nullableNumber, // amount invested, if shown
           purchase_date: nullableString, // YYYY-MM-DD, if shown
           match_id: nullableString, // id of the user's existing asset this is, if any
+          apy: nullableNumber, // interest rate %, if shown
         },
         required: [
           "category",
@@ -49,6 +50,7 @@ const SCHEMA = {
           "cost_basis_total",
           "purchase_date",
           "match_id",
+          "apy",
         ],
       },
     },
@@ -64,6 +66,7 @@ Rules:
 - ticker: the trading symbol for stocks/crypto (uppercase), otherwise null.
 - value: the current market value in USD as a number (no symbols/commas).
 - shares, cost_basis_total, purchase_date: include only if visible, else null.
+- apy: the interest rate in percent (APY or APR, e.g. 4.25) if the screenshot shows one for that account (savings, money market, CDs, cash sweep, staked/rewards stablecoins), else null.
 - Do not invent holdings or numbers you cannot see. If the image has no holdings, return an empty assets array.
 - match_id: the user's existing assets are listed (JSON) in the message. If a holding is the SAME account/holding as one of them — same institution and the same account or position, even if the name differs slightly (masked account numbers, "Checking ...1234" vs "Everyday Checking", ticker vs company name) — set match_id to that asset's id so its balance gets updated instead of duplicated. Use each existing id at most once. Otherwise null. Never guess a match across different institutions or different tickers.`;
 
@@ -77,6 +80,7 @@ interface Candidate {
   cost_basis_total: number | null;
   purchase_date: string | null;
   match_id: string | null;
+  apy: number | null;
 }
 
 interface ExistingAsset {

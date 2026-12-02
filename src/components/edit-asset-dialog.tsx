@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { usePortfolio } from "@/components/portfolio-provider";
-import { isTradable, resolveCategories } from "@/lib/categories";
+import { isTradable, monthlyRate, resolveCategories } from "@/lib/categories";
+import { formatCurrency } from "@/lib/format";
 import type { Asset } from "@/lib/types";
 
 /** Rename an asset, change its $ value, and/or move it to a different folder/account. */
@@ -31,6 +32,7 @@ export function EditAssetDialog({
   const [folder, setFolder] = useState("");
   const [category, setCategory] = useState<string>("stocks");
   const [value, setValue] = useState("");
+  const [apy, setApy] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Load the selected asset's values whenever the dialog opens for a new asset.
@@ -40,6 +42,7 @@ export function EditAssetDialog({
       setFolder(asset.group_name ?? "");
       setCategory(asset.category);
       setValue(String(Math.round((Number(asset.value) || 0) * 100) / 100));
+      setApy(asset.apy != null ? String(asset.apy) : "");
     }
   }, [asset]);
 
@@ -65,6 +68,12 @@ export function EditAssetDialog({
 
     // New $ value. For live-priced holdings, rescale the unit count so the next
     // price refresh keeps the value the user entered (value = units × price).
+    // Interest rate — credited once a month on the 1st.
+    const newApy = apy.trim() === "" ? null : parseFloat(apy.replace(/[%\s]/g, ""));
+    if (newApy === null || (Number.isFinite(newApy) && newApy >= 0)) {
+      if (newApy !== (asset.apy ?? null)) patch.apy = newApy;
+    }
+
     const newValue = parseFloat(value.replace(/[$,\s]/g, ""));
     const oldValue = Number(asset.value) || 0;
     if (Number.isFinite(newValue) && newValue >= 0 && Math.abs(newValue - oldValue) > 0.005) {
@@ -130,6 +139,29 @@ export function EditAssetDialog({
               />
             </div>
           </div>
+
+          {!(isTradable(category) && asset?.pricing_mode === "LIVE") && (
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-apy">Interest rate — APY % (optional)</Label>
+              <Input
+                id="edit-apy"
+                inputMode="decimal"
+                value={apy}
+                onChange={(e) => setApy(e.target.value)}
+                placeholder="e.g. 4.25"
+                className="nums"
+              />
+              {Number(apy) > 0 && Number(value) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  ≈{" "}
+                  {formatCurrency(
+                    (parseFloat(value.replace(/[$,\s]/g, "")) || 0) * monthlyRate(Number(apy)),
+                  )}{" "}
+                  / month, added on the 1st
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="edit-folder">Account / Folder (optional)</Label>

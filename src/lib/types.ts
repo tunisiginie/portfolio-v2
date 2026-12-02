@@ -114,6 +114,8 @@ export interface Cashflow {
   account_id?: string | null;
   /** Last local day (YYYY-MM-DD) whose expenses have been deducted. */
   expenses_applied_through?: string;
+  /** Per interest-earning asset: last local day interest was credited through. */
+  interest_through?: Record<string, string>;
   paychecks?: Paycheck[];
 }
 
