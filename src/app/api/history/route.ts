@@ -116,6 +116,8 @@ export async function POST(request: Request) {
   for (let ms = startMs; ms <= todayMs; ms += DAY_MS) days.push(isoDay(ms));
 
   const totals = days.map(() => ({ value: 0, costBasis: 0 }));
+  /** Per-category daily totals (same dates as `series`) for % change by section. */
+  const byCategory: Record<string, number[]> = {};
 
   holdings.forEach((h, i) => {
     // No price history (lookup failed / unknown ticker) → value it like a
@@ -173,9 +175,11 @@ export async function POST(request: Request) {
       }
     }
 
+    const cat = (byCategory[h.category] ??= new Array<number>(days.length).fill(0));
     for (let k = 0; k < days.length; k++) {
       totals[k].value += v[k];
       totals[k].costBasis += c[k];
+      cat[k] += v[k];
     }
   });
 
@@ -185,5 +189,5 @@ export async function POST(request: Request) {
     costBasis: totals[k].costBasis,
   }));
 
-  return NextResponse.json({ series });
+  return NextResponse.json({ series, byCategory });
 }

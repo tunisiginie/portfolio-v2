@@ -23,6 +23,7 @@ import type {
   Transaction,
   ValuePoint,
 } from "@/lib/types";
+import { RANGES, type RangeKey } from "@/lib/ranges";
 import { CATEGORIES, isGrowthAsset, isMarketPriced, monthlyRate } from "@/lib/categories";
 
 // ─── localStorage keys ────────────────────────────────────────────────────────
@@ -194,6 +195,11 @@ interface PortfolioContextValue {
   removeTransaction: (id: string) => Promise<void>;
   /** Reconstructed daily value series (full range); chart slices it per range. */
   valueSeries: ValuePoint[];
+  /** Daily value per category, aligned with valueSeries dates. */
+  categorySeries: Record<string, number[]>;
+  /** Time range selected on the chart (drives the % change on each section). */
+  chartRange: RangeKey;
+  setChartRange: (r: RangeKey) => void;
   historyLoading: boolean;
   loadHistory: () => Promise<void>;
   renamePortfolio: (name: string) => Promise<void>;
@@ -238,6 +244,21 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [valueSeries, setValueSeries] = useState<ValuePoint[]>([]);
+  const [categorySeries, setCategorySeries] = useState<Record<string, number[]>>({});
+  const [chartRange, setChartRangeState] = useState<RangeKey>("1M");
+  // Remember the picked range on this device.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("nw-chart-range");
+      if (saved && RANGES.some((r) => r.key === saved)) setChartRangeState(saved as RangeKey);
+    } catch {}
+  }, []);
+  const setChartRange = useCallback((r: RangeKey) => {
+    setChartRangeState(r);
+    try {
+      localStorage.setItem("nw-chart-range", r);
+    } catch {}
+  }, []);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -501,6 +522,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     const currentAssets = assetsRef.current.filter(isGrowthAsset);
     if (currentAssets.length === 0) {
       setValueSeries([]);
+      setCategorySeries({});
       return;
     }
     const byAsset = new Map<string, Transaction[]>();
@@ -540,8 +562,12 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         }),
       });
       if (!res.ok) return;
-      const { series } = (await res.json()) as { series: ValuePoint[] };
+      const { series, byCategory } = (await res.json()) as {
+        series: ValuePoint[];
+        byCategory?: Record<string, number[]>;
+      };
       setValueSeries(series ?? []);
+      setCategorySeries(byCategory ?? {});
     } catch {
       /* keep the previous series on failure */
     } finally {
@@ -1250,6 +1276,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     setAssets([]);
     setTransactions([]);
     setValueSeries([]);
+    setCategorySeries({});
     setPortfolio(null);
     setStorageMode("local");
     window.location.reload();
@@ -1284,6 +1311,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     addTransaction,
     removeTransaction,
     valueSeries,
+    categorySeries,
+    chartRange,
+    setChartRange,
     historyLoading,
     loadHistory,
     renamePortfolio,

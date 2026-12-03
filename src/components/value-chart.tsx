@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RANGES } from "@/lib/ranges";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Area, AreaChart, Tooltip, YAxis } from "recharts";
 import { usePortfolio } from "@/components/portfolio-provider";
@@ -9,23 +10,19 @@ import { formatCurrency, formatPercent } from "@/lib/format";
 const GREEN = "#00c805";
 const RED = "#ff5000";
 
-const RANGES = [
-  { key: "1D", days: 1, label: "Today" },
-  { key: "1W", days: 7, label: "Past week" },
-  { key: "1M", days: 30, label: "Past month" },
-  { key: "3M", days: 90, label: "Past 3 months" },
-  { key: "1Y", days: 365, label: "Past year" },
-  { key: "5Y", days: 1826, label: "Past 5 years" },
-] as const;
 
-type RangeKey = (typeof RANGES)[number]["key"];
 
 const CHART_HEIGHT = 160;
 
 export function ValueChart() {
   // Invested + interest-earning assets only (cash, property, cars excluded).
-  const { valueSeries, investedBalance: totalBalance, historyLoading } = usePortfolio();
-  const [range, setRange] = useState<RangeKey>("1M");
+  const {
+    valueSeries,
+    investedBalance: totalBalance,
+    historyLoading,
+    chartRange: range,
+    setChartRange: setRange,
+  } = usePortfolio();
   const [open, setOpen] = useState(true);
 
   // recharts' ResponsiveContainer doesn't measure under React 19 here, so we

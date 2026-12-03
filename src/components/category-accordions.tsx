@@ -37,7 +37,13 @@ import { TransactionsDialog } from "@/components/transactions-dialog";
 import { EditAssetDialog } from "@/components/edit-asset-dialog";
 import { EditFolderDialog, type FolderRef } from "@/components/edit-folder-dialog";
 import { AddCategoryDialog } from "@/components/add-category-dialog";
-import { categoryColor, resolveCategories, type CategoryMeta } from "@/lib/categories";
+import {
+  categoryColor,
+  isGrowthAsset,
+  resolveCategories,
+  type CategoryMeta,
+} from "@/lib/categories";
+import { rangeCutoff } from "@/lib/ranges";
 import { formatCurrency } from "@/lib/format";
 import type { Asset } from "@/lib/types";
 
@@ -157,6 +163,29 @@ function partition(items: Asset[]): { folders: [string, Asset[]][]; ungrouped: A
 
 type Group = CategoryMeta & { items: Asset[]; total: number; isCustom: boolean };
 
+/**
+ * % change of a section's invested / interest-earning holdings over the range
+ * picked on the chart. null for sections the chart doesn't track (checking,
+ * real estate, vehicles…) or when there's no history yet.
+ */
+function useRangeChange(group: Group): number | null {
+  const { valueSeries, categorySeries, chartRange } = usePortfolio();
+  return useMemo(() => {
+    const series = categorySeries[group.slug];
+    if (!series || valueSeries.length < 2) return null;
+    const cutoff = rangeCutoff(valueSeries[valueSeries.length - 1].date, chartRange);
+    let idx = valueSeries.findIndex((p) => p.date >= cutoff);
+    if (idx < 0 || idx >= valueSeries.length - 1) idx = Math.max(0, valueSeries.length - 2);
+    const start = series[idx];
+    // End on today's live value (same as the chart's last point).
+    const end = group.items
+      .filter(isGrowthAsset)
+      .reduce((s, a) => s + (Number(a.value) || 0), 0);
+    if (!(start > 0)) return null;
+    return ((end - start) / start) * 100;
+  }, [categorySeries, valueSeries, chartRange, group.slug, group.items]);
+}
+
 /** One draggable, collapsible asset-class section. */
 function CategorySection({
   group,
@@ -190,6 +219,7 @@ function CategorySection({
   };
   const Icon = group.icon;
   const { folders, ungrouped } = partition(group.items);
+  const change = useRangeChange(group);
   const empty = group.items.length === 0;
 
   return (
@@ -223,7 +253,21 @@ function CategorySection({
               <div className="flex-1 text-left">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium">{group.label}</span>
-                  <span className="nums text-sm font-medium">{formatCurrency(group.total)}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="nums text-sm font-medium">{formatCurrency(group.total)}</span>
+                    {change != null && (
+                      <span
+                        className={`nums rounded-md px-1.5 py-0.5 text-xs font-semibold ${
+                          change >= 0
+                            ? "bg-success/15 text-success"
+                            : "bg-destructive/15 text-destructive"
+                        }`}
+                        title="Change over the range selected on the chart"
+                      >
+                        {change >= 0 ? "▲" : "▼"} {Math.abs(change).toFixed(Math.abs(change) < 10 ? 2 : 1)}%
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                   <div
