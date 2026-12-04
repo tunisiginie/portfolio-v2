@@ -1,4 +1,12 @@
+// Privacy mode: dollar amounts render masked; percentages stay visible.
+// Set by PortfolioProvider on every render so the whole tree stays in sync.
+let amountsHidden = false;
+export function setAmountsHidden(hidden: boolean) {
+  amountsHidden = hidden;
+}
+
 export function formatCurrency(value: number, opts?: { compact?: boolean }): string {
+  if (amountsHidden) return "$••••";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",

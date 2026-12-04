@@ -33,7 +33,8 @@ const selectCls =
  * expenses are deducted from it a little every day (monthly × 12 ÷ 365).
  */
 export function CashflowCard() {
-  const { assets, cashflow, updateCashflow, logPaycheck, removePaycheck } = usePortfolio();
+  const { assets, cashflow, updateCashflow, logPaycheck, removePaycheck, privacy } =
+    usePortfolio();
   const [open, setOpen] = useState(true);
   const [income, setIncome] = useState(money(cashflow.monthly_income));
   const [expenses, setExpenses] = useState(money(cashflow.monthly_expenses));
@@ -159,6 +160,7 @@ export function CashflowCard() {
               <Label htmlFor="cf-income">Monthly income</Label>
               <Input
                 id="cf-income"
+                type={privacy ? "password" : "text"}
                 inputMode="decimal"
                 value={income}
                 onChange={(e) => setIncome(e.target.value)}
@@ -171,6 +173,7 @@ export function CashflowCard() {
               <Label htmlFor="cf-expenses">Monthly expenses</Label>
               <Input
                 id="cf-expenses"
+                type={privacy ? "password" : "text"}
                 inputMode="decimal"
                 value={expenses}
                 onChange={(e) => setExpenses(e.target.value)}

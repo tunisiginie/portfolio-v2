@@ -24,6 +24,7 @@ import type {
   ValuePoint,
 } from "@/lib/types";
 import { RANGES, type RangeKey } from "@/lib/ranges";
+import { setAmountsHidden } from "@/lib/format";
 import { CATEGORIES, isGrowthAsset, isMarketPriced, monthlyRate } from "@/lib/categories";
 
 // ─── localStorage keys ────────────────────────────────────────────────────────
@@ -201,6 +202,9 @@ interface PortfolioContextValue {
   chartRange: RangeKey;
   setChartRange: (r: RangeKey) => void;
   historyLoading: boolean;
+  /** Privacy mode: hide $ amounts, keep percentages. */
+  privacy: boolean;
+  togglePrivacy: () => void;
   loadHistory: () => Promise<void>;
   renamePortfolio: (name: string) => Promise<void>;
   setCategoryColor: (category: string, color: string) => Promise<void>;
@@ -245,6 +249,23 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [valueSeries, setValueSeries] = useState<ValuePoint[]>([]);
   const [categorySeries, setCategorySeries] = useState<Record<string, number[]>>({});
+  const [privacy, setPrivacy] = useState(false);
+  // Apply before children render so every formatted amount agrees.
+  setAmountsHidden(privacy);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("nw-privacy") === "1") setPrivacy(true);
+    } catch {}
+  }, []);
+  const togglePrivacy = useCallback(() => {
+    setPrivacy((p) => {
+      const next = !p;
+      try {
+        localStorage.setItem("nw-privacy", next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  }, []);
   const [chartRange, setChartRangeState] = useState<RangeKey>("1M");
   // Remember the picked range on this device.
   useEffect(() => {
@@ -1312,6 +1333,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     removeTransaction,
     valueSeries,
     categorySeries,
+    privacy,
+    togglePrivacy,
     chartRange,
     setChartRange,
     historyLoading,

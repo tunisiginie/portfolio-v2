@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { LayoutDashboard, Moon, Plus, Share2, Sparkles, Sun, User } from "lucide-react";
+import { Eye, EyeOff, LayoutDashboard, Moon, Plus, Share2, Sparkles, Sun, User } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import { usePortfolio } from "@/components/portfolio-provider";
@@ -98,6 +98,16 @@ function ThemeToggle() {
   );
 }
 
+/** Privacy mode: hides every $ amount, keeps the percentages. */
+function PrivacyToggle() {
+  const { privacy, togglePrivacy } = usePortfolio();
+  return (
+    <IconButton label={privacy ? "Show amounts" : "Hide amounts"} onClick={togglePrivacy}>
+      {privacy ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+    </IconButton>
+  );
+}
+
 /** Share the app link via the native share sheet, falling back to copy-to-clipboard. */
 function ShareButton() {
   async function share() {
@@ -162,6 +172,7 @@ export function AppShell({
         <Logo />
         <div className="flex shrink-0 items-center gap-2">
           {header}
+          <PrivacyToggle />
           <ThemeToggle />
           <ShareButton />
           <IconButton label="Profile" onClick={onProfile}>
